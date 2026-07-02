@@ -39,7 +39,7 @@ namespace DevelopmentTools.Editor.Toolbar_Injections {
         [Shortcut("Replay", KeyCode.F4)]
         private static async void Replay() {
             try {
-                const int delayMs = 100;
+                const int delayMs = 250;
                 EditorApplication.ExitPlaymode();
 #if DEVELOPMENT_TOOLS_EDITOR_UNI_TASK
                 await UniTask.Delay(delayMs);
