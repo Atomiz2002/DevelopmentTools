@@ -48,6 +48,7 @@ namespace DevelopmentTools.Editor.Debugging {
         private bool editGroupsInfo = true;
 
         protected override void OnEnable() {
+            base.OnEnable();
             t             = (DebugLogger) target;
             selectedEntry = null;
             page          = 1;

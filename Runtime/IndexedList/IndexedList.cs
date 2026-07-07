@@ -1,8 +1,7 @@
-﻿#if UNITY_EDITOR && !SIMULATE_BUILD
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
-namespace DevelopmentTools.Editor.Debugging.StateDebugger.IndexedList {
+namespace DevelopmentTools.IndexedList {
 
     public class IndexedList<T> : List<T> {
 
@@ -59,4 +58,3 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger.IndexedList {
     }
 
 }
-#endif
