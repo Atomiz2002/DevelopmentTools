@@ -67,7 +67,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
             };
         }
 
-        [MenuItem(EngineSettings.MenuGroupPath + "Quick Access Panel %q")]
+        [MenuItem(EngineSettings.MenuWindowPath + "Quick Access Panel %q")]
         private static void OpenWindow(MenuCommand command) => Show(false);
 
         private void OnEnable() {

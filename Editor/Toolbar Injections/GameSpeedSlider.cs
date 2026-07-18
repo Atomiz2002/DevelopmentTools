@@ -1,0 +1,34 @@
+﻿using UnityEditor;
+using UnityEngine;
+
+namespace DevelopmentTools.Editor.Toolbar_Injections {
+
+    public static class GameSpeedSlider {
+
+        private const float width = 200;
+
+        [InitializeOnLoadMethod]
+        public static void Initialize() {
+            ToolbarGUIInjector.rightOfPlayGUI.Insert(0, (DrawGUI, width, 100000000));
+        }
+
+        private static void DrawGUI() {
+            Rect rect = EditorGUILayout.GetControlRect(false, 20, GUILayout.Width(width));
+
+            Rect sliderRect = rect;
+            sliderRect.x     += 3;
+            sliderRect.width = 180;
+
+            Rect buttonRect = rect;
+            buttonRect.x     += 185;
+            buttonRect.width =  20;
+
+            Time.timeScale = GUI.HorizontalSlider(sliderRect, Time.timeScale, 0, 3);
+
+            if (GUI.Button(buttonRect, "x1"))
+                Time.timeScale = 1;
+        }
+
+    }
+
+}

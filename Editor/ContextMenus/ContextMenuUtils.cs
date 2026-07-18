@@ -16,8 +16,8 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
     public static class ContextMenuUtils {
 
-        /// <inheritdoc cref="EngineSettings.MenuGroupPath"/>
-        public const string MenuGroupPath = EngineSettings.MenuGroupPath + "Helpers/";
+        /// <inheritdoc cref="EngineSettings.MenuWindowPath"/>
+        public const string MenuGroupPath = EngineSettings.MenuWindowPath + "Helpers/";
 
         [MenuItem(MenuGroupPath + "Log StackTraces with Links ^x")]
         public static void LogStackTracesWithLinks() {
@@ -54,7 +54,7 @@ namespace DevelopmentTools.Editor.ContextMenus {
             GUIUtility.systemCopyBuffer = CleanUpStackTraces();
         }
 
-        [MenuItem(MenuGroupPath + "Copy Without Stack Traces Rich ^#c")]
+        [MenuItem(MenuGroupPath + "Copy Without Stack Traces Unformatted ^#c")]
         public static void CopyWithoutStackTracesUnformatted() {
             if (!EditorHelper.IsConsoleFocused()) {
                 EditorHelper.FocusConsole(); // the default action of the shortcut we are overriding
@@ -62,14 +62,14 @@ namespace DevelopmentTools.Editor.ContextMenus {
             }
 
             EditorApplication.ExecuteMenuItem("Edit/Copy");
-            GUIUtility.systemCopyBuffer = CleanUpStackTraces().Unformatted();
+            GUIUtility.systemCopyBuffer = CleanUpStackTraces().Unformatted().LOG();
         }
 
         private static string CleanUpStackTraces() {
             const string pattern = @"(Rethrow as _: .*|.*[:\.].*\(.*\))";
-            return Regex.Split(GUIUtility.systemCopyBuffer, @"\r?\n")
+            return Regex.Split(GUIUtility.systemCopyBuffer.LOG(), @"\r?\n")
                 .Where(line => !Regex.IsMatch(line.Trim(), pattern) && !line.IsNullOrWhiteSpace())
-                .Join("\n");
+                .Join("\n").LOG();
         }
 
         [MenuItem(MenuGroupPath + "Clear Console &x")]
@@ -82,7 +82,7 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
         [MenuItem("Assets/Development Tools/Set Texture PPU")]
         public static void ShowWindow() {
-            List<string> selectedTexturesGUIDs = AssetDatabaseHelper.GetSelectedGUIDsRecursively<Texture2D>();
+            List<string> selectedTexturesGUIDs = Selection.GetFiltered<Texture2D>(SelectionMode.DeepAssets).Select(t => t.GetAssetGUID().ToString()).ToList();
 
             if (selectedTexturesGUIDs.IsEmpty()) {
                 "No Texture2Ds selected".LogErr();
@@ -90,7 +90,7 @@ namespace DevelopmentTools.Editor.ContextMenus {
             }
 
             GenericDialogEditorWindow.Show("Set Texture PPU", new("Pixels Per Unit", selectedTexturesGUIDs[0].GUIDToPath().LoadAssetImporter<TextureImporter>()!.spritePixelsPerUnit), ppu => {
-                AssetDatabaseHelper.BulkEdit(selectedTexturesGUIDs,
+                AssetDatabaseHelper.BulkEditGUIDs(selectedTexturesGUIDs,
                     guid => {
                         if (!guid.GUIDToPath().TryLoadAssetImporter(out TextureImporter importer))
                             return;

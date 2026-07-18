@@ -66,7 +66,7 @@ namespace DevelopmentTools.Editor.Debugging.DebugFields {
             Repaint();
         }
 
-        [MenuItem(EngineSettings.MenuGroupPath + "Debug Fields #&d")]
+        [MenuItem(EngineSettings.MenuWindowPath + "Debug Fields #&d")]
         public static void TryShowWindow() => GetWindow(true);
 
         private void OnPlayModeStateChanged(PlayModeStateChange state) {

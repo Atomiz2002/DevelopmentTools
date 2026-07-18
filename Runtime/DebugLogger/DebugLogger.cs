@@ -66,7 +66,7 @@ namespace DevelopmentTools {
         public Dictionary<string, List<DebugEntry>> debugEntries  = new();
         public Dictionary<string, List<DebugEntry>> pausedEntries = new();
 
-        [MenuItem(EngineSettings.MenuGroupPath + "Debug Logger &#e")]
+        [MenuItem(EngineSettings.MenuWindowPath + "Debug Logger &#e")]
         public static void TryShowWindow() => EngineSettings.TryShowWindow(I);
 
         private void OnDisable() => EditorApplication.playModeStateChanged -= PrepareForState;

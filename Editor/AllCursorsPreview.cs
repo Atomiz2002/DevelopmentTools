@@ -7,7 +7,7 @@ namespace DevelopmentTools.Editor {
 
     public class AllCursorsPreview : EditorWindow {
 
-        [MenuItem(EngineSettings.MenuGroupPath + "Unity Cursors Preview")]
+        [MenuItem(EngineSettings.MenuWindowPath + "Unity Cursors Preview")]
         public static void ShowWindow() => GetWindow<AllCursorsPreview>("Unity Cursors Preview");
 
         private void OnGUI() {

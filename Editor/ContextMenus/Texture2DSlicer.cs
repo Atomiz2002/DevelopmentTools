@@ -6,19 +6,22 @@ using System.Text.RegularExpressions;
 using DevelopmentEssentials.Editor.Extensions.Unity;
 using DevelopmentEssentials.Editor.Helpers.Unity;
 using DevelopmentEssentials.Extensions.CS;
+using DevelopmentEssentials.Extensions.Unity;
 using DevelopmentTools.Editor.Helpers;
+using DevelopmentTools.Editor.Settings;
 using UnityEditor;
 using UnityEditor.U2D.Sprites;
 using UnityEngine;
+using EngineSettings = DevelopmentTools.Settings.EngineSettings;
 
 namespace DevelopmentTools.Editor.ContextMenus {
 
     public static class Texture2DSlicer {
 
-        private const int tilesetTileSize  = 16;
-        private const int maxSpritesPerRow = 10;
+        private const int    tilesetTileSize  = 16;
+        private const int    maxSpritesPerRow = 10;
 
-        [MenuItem("Assets/Development Tools/Slice/Set Pivots")]
+        [MenuItem(EngineSettings.MenuAssetsPath + "Slice/Set Pivots")]
         private static void SetPivotsOnSelectedTextures() {
             float x, y;
 
@@ -26,7 +29,7 @@ namespace DevelopmentTools.Editor.ContextMenus {
                 x = (float) dict[nameof(x)];
                 y = (float) dict[nameof(y)];
 
-                AssetDatabaseHelper.BulkEditSelection<Texture2D>(t => {
+                AssetDatabaseHelper.BulkEditFilteredSelection<Texture2D>(t => {
                     foreach (Texture2D texture in t) {
                         SpriteDataProviderFactories factory = new();
                         factory.Init();
@@ -52,49 +55,74 @@ namespace DevelopmentTools.Editor.ContextMenus {
             });
         }
 
-        [MenuItem("Assets/Slice/Tilesets x16")]
-        private static void SliceSelectedTilesets16() {
-            SliceTextures(AssetDatabaseHelper.GetSelectedGUIDsRecursively<Texture2D>(), tex => tex.name.EndsWith("Tileset") ? CreateTilesetSlices(tex) : null);
-        }
+        [MenuItem(EngineSettings.MenuAssetsPath + "Slice/Slice by Count")]
+        private static void SliceSelectedTexturesByCount() {
+            const string slicesLabel      = "Slices";
+            // const string fromBiggestLabel = "From Biggest";
 
-        [MenuItem("Assets/Slice/Textures 10 columns max")] // for sunnyside asset pack
-        private static void SliceSelectedTextures() {
-            SliceTextures(AssetDatabaseHelper.GetSelectedGUIDsRecursively<Texture2D>(),
-                tex => {
-                    Match match = Regex.Match(tex.name, @"(\d+)(?!.*\d)");
+            GenericDialogEditorWindow.Show("Set Pivots", new() {
+                new(slicesLabel, Vector2Int.one, v2i => ((Vector2Int) v2i).x >= 1 && ((Vector2Int) v2i).y >= 1, _ => "Slices count must be greater than 0 on both axes")/*, new(fromBiggestLabel, false, "true = ", Selection.objects.OfType<Texture2D>().Count(o => o.Is<Texture2D>()) > 1)*/
+            }, dict => {
+                Vector2Int slices = (Vector2Int) dict[slicesLabel];
+                // bool       fromBiggest = (bool) dict[fromBiggestLabel];
 
-                    if (!match.Success || !int.TryParse(match.Value, out int sliceCount))
-                        return null;
-
-                    return CreateLeftToRightBottomToTopSlices(tex, sliceCount);
-                });
-        }
-
-        private static void SliceTextures(List<string> guids, Func<Texture2D, SpriteRect[]> slices) {
-            AssetDatabaseHelper.BulkEdit(guids, () => {
-                foreach (Texture2D tex in guids.Select(guid => guid.LoadAssetByGUID<Texture2D>()).Existing())
-                    ApplySpriteEngineSettings(tex, slices(tex));
+                SliceSelectedTextures(texture2D => CreateLeftToRightBottomToTopSlices(texture2D, slices));
             });
         }
 
+        [MenuItem(EngineSettings.MenuAssetsPath + "Slice/Slice by Count", true)]
+        private static bool SliceSelectedTexturesByCountValidation() => Selection.GetFiltered<Texture2D>(SelectionMode.DeepAssets).Any();
+
+        [MenuItem(EngineSettings.MenuAssetsPath + "Slice/Tilesets x16")]
+        private static void SliceSelectedTilesets16() {
+            SliceSelectedTextures(texture2D => {
+                if (texture2D.name.EndsWith("Tileset"))
+                    return CreateTilesetSlices(texture2D);
+
+                Debug.LogError($"{texture2D.name} does not end with \"Tileset\"");
+                return null;
+            });
+        }
+
+        [MenuItem(EngineSettings.MenuAssetsPath + "Slice/Textures 10 columns max")] // for sunnyside asset pack
+        private static void SliceSelectedTextures10ColumnsMax() {
+            SliceSelectedTextures(texture2D => {
+                Match match = Regex.Match(texture2D.name, @"(\d+)(?!.*\d)");
+
+                if (!match.Success || !int.TryParse(match.Value, out int sliceCount))
+                    return null;
+
+                return CreateLeftToRightBottomToTopSlices(texture2D, sliceCount);
+            });
+        }
+
+        // HELPERS ------------
+
+        private static void SliceSelectedTextures(Func<Texture2D, SpriteRect[]> slices) =>
+            AssetDatabaseHelper.BulkEditFilteredSelectionIndividually<Texture2D>(t => ApplySpriteEngineSettings(t, slices.InvokeSafe(t)));
+
         private static void ApplySpriteEngineSettings(Texture2D texture, SpriteRect[] referenceSlices) {
-            if (referenceSlices == null) return;
+            if (referenceSlices == null)
+                return;
 
-            string          path     = AssetDatabase.GetAssetPath(texture);
-            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            TextureImporter importer = texture.LoadAssetImporter<TextureImporter>();
 
-            if (!importer) return;
+            if (!importer)
+                return;
 
             importer.spriteImportMode = SpriteImportMode.Multiple;
 
             ISpriteEditorDataProvider dataProvider = new SpriteDataProviderFactories().GetSpriteEditorDataProviderFromObject(importer);
-            if (dataProvider == null) return;
+            if (dataProvider == null)
+                return;
 
-            Undo.RegisterImporterUndo(path, $"Auto Slice {texture.name}");
+            Undo.RegisterImporterUndo(importer.assetPath, $"Auto Slice {texture.name}");
 
             dataProvider.InitSpriteEditorDataProvider();
             dataProvider.SetSpriteRects(referenceSlices);
             dataProvider.Apply();
+
+            AssetDatabase.ForceReserializeAssets(importer.assetPath.Array());
         }
 
         private static SpriteRect[] CreateTilesetSlices(Texture2D texture) {
@@ -112,29 +140,20 @@ namespace DevelopmentTools.Editor.ContextMenus {
             return newRects.ToArray();
         }
 
-        private static SpriteRect[] CreateLeftToRightBottomToTopSlices(Texture2D texture, int sliceCount) {
+        private static SpriteRect[] CreateLeftToRightBottomToTopSlices(Texture2D texture, int sliceCount) =>
+            CreateLeftToRightBottomToTopSlices(texture, new Vector2Int(maxSpritesPerRow, sliceCount));
+
+        private static SpriteRect[] CreateLeftToRightBottomToTopSlices(Texture2D texture, Vector2Int slices) {
             List<SpriteRect> newRects = new();
 
-            // Loop through the slices left to right, then bottom to top
-            for (int i = 0; i < sliceCount; i++) {
-                // Calculate the current row and column based on slice index
-                int col = i % maxSpritesPerRow; // Column will increase first (left to right)
-                int row = Mathf.FloorToInt(i / (float) maxSpritesPerRow); // Row will increase after every 10 slices
+            int w = texture.width / slices.x;
+            int h = texture.height / slices.y;
 
-                // Calculate the slice width and height
-                float sliceWidth  = texture.width / Mathf.Min(sliceCount, (float) maxSpritesPerRow); // Calculate width based on sprites per row
-                float sliceHeight = texture.height / Mathf.Ceil(sliceCount / (float) maxSpritesPerRow); // Divide height into rows
-
-                // For bottom to top row, adjust row calculation
-                int   flippedRow = Mathf.CeilToInt(sliceCount / (float) maxSpritesPerRow) - row - 1;
-                float x          = col * sliceWidth;
-                float y          = flippedRow * sliceHeight;
-
-                // Create a rectangle for each slice based on the current row and column
-
+            for (int x = 0; x < slices.x; x++)
+            for (int y = 0; y < slices.y; y++) {
                 newRects.Add(new() {
-                    name = $"{i}",
-                    rect = new(x, y, sliceWidth, sliceHeight)
+                    name = $"{x}{y}",
+                    rect = new(x * w, y * h, w, h)
                 });
             }
 

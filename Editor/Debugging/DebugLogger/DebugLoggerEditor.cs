@@ -373,7 +373,7 @@ namespace DevelopmentTools.Editor.Debugging {
             SirenixEditorGUI.EndToolbarBox();
         }
 
-        [MenuItem(EngineSettings.MenuGroupPath + "DebugLogger/Edit Groups ^e")]
+        [MenuItem(EngineSettings.MenuWindowPath + "DebugLogger/Edit Groups ^e")]
         [MenuItem("CONTEXT/DebugLogger/Edit Groups ^e")]
         private static void EditGroups() {
             if (!EngineSettings.TryFocusWindow(DebugLogger.I.name))

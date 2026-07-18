@@ -36,7 +36,7 @@ namespace DevelopmentTools.Editor.Settings {
 #endif
         }
 
-        [MenuItem(MenuGroupPath + "Build Settings", false, -10000)]
+        [MenuItem(MenuWindowPath + "Build Settings", false, -10000)]
         public static void ShowWindow() {
             SettingsService.OpenProjectSettings("Development Tools/Build Settings");
         }

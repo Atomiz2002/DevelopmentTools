@@ -11,7 +11,9 @@ namespace DevelopmentTools.Settings {
     public static class EngineSettings {
 
         /// <remarks>shortcuts: Ctrl <c>%</c>/<c>^</c>, Shift <c>#</c>, Alt <c>&amp;</c>, Key <c>_x</c> (_ if no modifiers)</remarks>
-        public const string MenuGroupPath = "Window/Development Tools/";
+        public const string MenuWindowPath = "Window/Development Tools/";
+        public const string MenuAssetsPath = "Assets/Development Tools/";
+
         public const string ENABLE_LOGS     = "ENABLE_LOGS";
         public const string ONLY_EXCEPTIONS = "ONLY_EXCEPTIONS";
 

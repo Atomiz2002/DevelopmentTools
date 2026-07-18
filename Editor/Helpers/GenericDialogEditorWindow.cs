@@ -11,34 +11,43 @@ namespace DevelopmentTools.Editor.Helpers {
     public sealed class GenericDialogEditorWindow : EditorWindow {
 
         private List<FieldEntry>                   fields = new();
+        private string                             info;
         private Action<Dictionary<string, object>> onConfirm;
         private string                             okText, cancelText;
         private bool                               focusedFirstControl;
 
-        public static void Show(string title, FieldEntry field, Action<object> onConfirm, string ok = "Ok", string cancel = "Cancel")
-            => Show(title, new() { field }, dict => onConfirm.InvokeSafe(dict[field.label]), ok, cancel);
+        public static void Show(string title, FieldEntry field, Action<object> onConfirm, string info = "", string ok = "Ok", string cancel = "Cancel")
+            => Show(title, new() { field }, dict => onConfirm.InvokeSafe(dict[field.label]), info, ok, cancel);
 
-        public static void Show(string title, List<FieldEntry> fields, Action<Dictionary<string, object>> onConfirm, string ok = "Ok", string cancel = "Cancel") {
+        public static void Show(string title, List<FieldEntry> fields, Action<Dictionary<string, object>> onConfirm, string info = "", string ok = "Ok", string cancel = "Cancel") {
             GenericDialogEditorWindow window = CreateInstance<GenericDialogEditorWindow>();
             window.titleContent = new(title);
             window.fields       = fields;
             window.onConfirm    = onConfirm;
+            window.info         = info;
             window.okText       = ok;
             window.cancelText   = cancel;
             window.ShowUtility();
         }
 
         private void OnGUI() {
-            foreach (FieldEntry f in fields) {
-                f.value = DrawDynamicField(f.label, f.value);
+            if (!info.IsNullOrEmpty())
+                EditorGUILayout.HelpBox(info, MessageType.Info);
+
+            FieldEntry[] visibleFields = fields.Where(f => f.visible).ToArray();
+
+            foreach (FieldEntry f in visibleFields) {
+                if (!f.info.IsNullOrEmpty())
+                    EditorGUILayout.HelpBox(info, MessageType.Info);
                 if (f.errored)
                     EditorGUILayout.HelpBox(f.error.InvokeSafe(f.value) ?? "Invalid", MessageType.Error);
+                f.value = DrawDynamicField(f.label, f.value);
             }
 
             if (GUILayout.Button(okText)) {
                 bool allValid = true;
 
-                foreach (FieldEntry f in fields) {
+                foreach (FieldEntry f in visibleFields) {
                     if (f.validation != null && !f.validation.InvokeSafe(f.value)) {
                         f.errored = true;
                         allValid  = false;
@@ -80,6 +89,8 @@ namespace DevelopmentTools.Editor.Helpers {
                 Enum e            => EditorGUILayout.EnumPopup(content, e),
                 LayerMask lm      => EditorGUILayout.LayerField(content, lm),
                 Object o          => EditorGUILayout.ObjectField(content, o, obj.GetType(), true),
+                Vector2Int v2i    => EditorGUILayout.Vector2IntField(content, v2i),
+                Vector3Int v3i    => EditorGUILayout.Vector3IntField(content, v3i),
                 _                 => throw new NotSupportedException($"Type {obj.GetType()} not supported")
             };
 

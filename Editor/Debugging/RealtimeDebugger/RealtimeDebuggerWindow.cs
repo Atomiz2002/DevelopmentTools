@@ -47,7 +47,7 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
 
         private static RealtimeDebuggerWindow GetWindow(bool focus) => GetWindow<RealtimeDebuggerWindow>(nameof(RealtimeDebuggerWindow).ToTitleCase(), focus);
 
-        [MenuItem(EngineSettings.MenuGroupPath + "Realtime Debugger #&r")]
+        [MenuItem(EngineSettings.MenuWindowPath + "Realtime Debugger #&r")]
         public static void TryShowWindow() => GetWindow(true);
 
         public static void CacheProperty<T>(T obj, Func<T, bool> condition = null, bool openWindow = false) {

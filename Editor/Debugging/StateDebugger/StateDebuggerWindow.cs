@@ -32,7 +32,7 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
 
         private static Vector2 scrollPosition;
 
-        [MenuItem(EngineSettings.MenuGroupPath + "State Debugger")]
+        [MenuItem(EngineSettings.MenuWindowPath + "State Debugger")]
         public static void TryShowWindow() => EngineSettings.TryShowWindow(GetWindow<StateDebuggerWindow>(), "State Debugger");
 
         public static void DebugState<T>(T t, string name) {
