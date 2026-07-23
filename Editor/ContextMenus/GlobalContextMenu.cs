@@ -1,4 +1,5 @@
 ﻿#if DEVELOPMENT_TOOLS_EDITOR_ODIN_INSPECTOR
+using System;
 using DevelopmentEssentials.Extensions.Unity;
 using DevelopmentTools.Editor.AttributeDrawers;
 using Sirenix.Utilities.Editor;
@@ -11,17 +12,28 @@ namespace DevelopmentTools.Editor.ContextMenus {
     public static class GlobalContextMenu {
 
         private static EditorWindow inspector;
+        private const  string       folderLocked64   = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAABoSURBVDhP3ZLLDYAwDEMNc2WNdsiwhvcqFxSBoZFaLoh3dNMn5QO8ZNEAAEgWAC5xNbNNsrvg9LnKk/ckF0i2Q6J5Idk0XzUY5UMC6dF7s1BiC08DSohtzLYQNzIrCH4m0NvPGKnN2QFS3CnIVWfyGwAAAABJRU5ErkJggg==";
+        private const  string       folderUnlocked64 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAABySURBVDhP3ZFBDoAgDARX47P6DXgkfGP/hRc0pQUjcnNOZCmT0AUW2WwAACQDgGTiKCLZZF6gHkdzlUaSBpKlSmweSBabv2Yk2G0wy7LguA4zm9fcLZAsItK00vtzxYsfhh16dnkHPxDoFno1jvAtfOUEETQ2b7qwkSUAAAAASUVORK5CYII=";
 
         private static bool ConstantRepaint => EditorPrefs.GetBool(nameof(ConstantRepaint), false);
+        public static bool FolderLock      => EditorPrefs.GetBool(nameof(FolderLock), false);
 
         static GlobalContextMenu() {
+            byte[]    locked     = Convert.FromBase64String(folderLocked64);
+            Texture2D lockedIcon = new(0, 0);
+            lockedIcon.LoadImage(locked);
+
+            byte[]    unlocked     = Convert.FromBase64String(folderUnlocked64);
+            Texture2D unlockedIcon = new(0, 0);
+            unlockedIcon.LoadImage(unlocked);
+
             EditorApplication.contextualPropertyMenu += OnContextMenu;
             EditorApplication.update += () => {
                 if (!ConstantRepaint)
                     return;
 
                 if (inspector == null) {
-                    System.Type inspectorType = System.Type.GetType("UnityEditor.InspectorWindow, UnityEditor.dll");
+                    Type inspectorType = Type.GetType("UnityEditor.InspectorWindow, UnityEditor.dll");
 
                     if (inspectorType == null)
                         return;
@@ -34,17 +46,27 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
                 inspector.Repaint();
             };
+
             UnityEditor.Editor.finishedDefaultHeaderGUI += editor => {
                 if (editor.target == null)
                     return;
 
-                bool repaint = ConstantRepaint;
+                bool repaint    = ConstantRepaint;
+                bool folderLock = FolderLock;
 
                 if (repaint)
                     GUIHelper.PushColor(Color.red);
 
+                GUILayout.BeginHorizontal();
                 if (GUILayout.Button("Constant Repaint"))
                     EditorPrefs.SetBool(nameof(ConstantRepaint), !repaint);
+
+                if (GUILayout.Button(new GUIContent(folderLock ? lockedIcon : unlockedIcon, "Don't show folders"), GUI.skin.label, GUILayout.Width(22), GUILayout.ExpandHeight(true))) {
+                    EditorPrefs.SetBool(nameof(FolderLock), !FolderLock);
+                    ActiveEditorTracker.sharedTracker.isLocked = !folderLock;
+                }
+
+                GUILayout.EndHorizontal();
 
                 if (repaint)
                     GUIHelper.PopColor();

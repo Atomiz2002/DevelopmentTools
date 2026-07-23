@@ -1,6 +1,5 @@
-﻿using System;
-using System.Collections;
-using System.Reflection;
+﻿using DevelopmentEssentials.Extensions.Unity;
+using DevelopmentTools.Editor.ContextMenus;
 using UnityEditor;
 using Object = UnityEngine.Object;
 
@@ -9,36 +8,20 @@ namespace DevelopmentTools.Editor {
     [InitializeOnLoad]
     public static class FolderLockInspector {
 
-        static FolderLockInspector() {
-            ActiveEditorTracker.sharedTracker.isLocked =  true;
-            Selection.selectionChanged                 += OnSelectionChanged;
-        }
+        static FolderLockInspector() => Selection.selectionChanged += OnSelectionChanged;
 
         private static void OnSelectionChanged() {
+            if (!GlobalContextMenu.FolderLock)
+                return;
 
             Object current = Selection.activeObject;
             if (current == null) return;
 
-            string path = AssetDatabase.GetAssetPath(current);
+            string path        = AssetDatabase.GetAssetPath(current);
+            bool   blacklisted = AssetDatabase.IsValidFolder(path) || current.Is<SceneAsset>();
 
-            if (!AssetDatabase.IsValidFolder(path)) {
-                ActiveEditorTracker.sharedTracker.isLocked = false;
-                ShowInInspectorWithoutChangingSelection(current);
-                ActiveEditorTracker.sharedTracker.isLocked = true;
-            }
-        }
-
-        private static void ShowInInspectorWithoutChangingSelection(Object target) {
-            Type       inspectorType          = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.InspectorWindow");
-            MethodInfo activeInspectorsMethod = inspectorType.GetMethod("GetInspectors", BindingFlags.Public | BindingFlags.Static);
-
-            if (activeInspectorsMethod?.Invoke(null, null) is not IList list || list.Count == 0) return;
-
-            object inspector = list[0];
-            MethodInfo method = inspectorType.GetMethod("ShowButtonContent", BindingFlags.NonPublic | BindingFlags.Instance)
-                                ?? inspectorType.GetMethod("SetTarget", BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(Object) }, null);
-
-            method?.Invoke(inspector, new object[] { target });
+            ActiveEditorTracker.sharedTracker.isLocked = blacklisted;
+            ActiveEditorTracker.sharedTracker.isLocked = true;
         }
 
     }
