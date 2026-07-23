@@ -20,11 +20,11 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
         static GlobalContextMenu() {
             byte[]    locked     = Convert.FromBase64String(folderLocked64);
-            Texture2D lockedIcon = new(0, 0);
+            Texture2D lockedIcon = new(16, 16);
             lockedIcon.LoadImage(locked);
 
             byte[]    unlocked     = Convert.FromBase64String(folderUnlocked64);
-            Texture2D unlockedIcon = new(0, 0);
+            Texture2D unlockedIcon = new(16, 16);
             unlockedIcon.LoadImage(unlocked);
 
             EditorApplication.contextualPropertyMenu += OnContextMenu;
