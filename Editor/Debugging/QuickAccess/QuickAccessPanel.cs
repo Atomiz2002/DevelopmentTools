@@ -75,7 +75,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
             InitializeStyles();
 
-            selectedIndex = (elements.Count > 1 && Selection.activeObject.GlobalId().Equals(elements[0].id) ? 1 : 0) + elements.Count(x => x.pinned);
+            selectedIndex = Mathf.Min(elements.Count, 1) + elements.Count(x => x.pinned);
             scroll        = Vector2.zero;
         }
 
