@@ -182,7 +182,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
             scroll = EditorGUILayout.BeginScrollView(scroll);
 
-            DrawElements();
+            DrawElements(window);
 
             EditorGUILayout.EndScrollView();
 
@@ -192,7 +192,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
             window.n()?.Repaint();
         }
 
-        private static void DrawElements() {
+        private static void DrawElements(QuickAccessPanel window) {
             Rect container   = EditorGUILayout.GetControlRect(false, elements.Count * elementHeight); // reserves the space
             Rect elementRect = container;
 
@@ -212,9 +212,17 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
             iconRect.x  += iconRect.width + 2;
             labelRect.x += (elementHeight + 2) * 2;
 
-            for (int i = 0; i < elements.Count; i++) {
+            int firstVisibleIndex = Mathf.Max(0, Mathf.FloorToInt(scroll.y / elementHeight));
+            int lastVisibleIndex  = Mathf.Min(elements.Count, Mathf.CeilToInt((scroll.y + window.position.height) / elementHeight));
+
+            elementRect.y = container.y + firstVisibleIndex * elementHeight;
+            pinRect.y     = elementRect.y;
+            iconRect.y    = elementRect.y;
+            labelRect.y   = elementRect.y;
+
+            for (int i = firstVisibleIndex; i < lastVisibleIndex; i++) {
                 (_, Object element, bool isPinned) = elements[i];
-                bool hovered = Event.current.type != EventType.Layout && elementRect.Contains(Event.current.mousePosition);
+                bool hovered = container.Contains(Event.current.mousePosition) && Event.current.type != EventType.Layout && elementRect.Contains(Event.current.mousePosition);
 
                 if (hovered)
                     selectedIndex = i;
