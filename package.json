@@ -11,5 +11,8 @@
     "type": "git",
     "url": "https://github.com/Atomiz2002/DevelopmentTools.git"
   },
-  "dependencies": {}
+  "dependencies": {
+	  "com.github.atomiz2002.developmentessentials": "https://github.com/Atomiz2002/DevelopmentEssentials.git",
+	  "com.github.atomiz2002.dependencymanagement": "https://github.com/Atomiz2002/DependencyManagement.git"
+  }
 }
