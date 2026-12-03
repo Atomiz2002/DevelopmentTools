@@ -62,14 +62,64 @@ namespace DevelopmentTools.Editor.ContextMenus {
             }
 
             EditorApplication.ExecuteMenuItem("Edit/Copy");
-            GUIUtility.systemCopyBuffer = CleanUpStackTraces().Unformatted().LOG();
+            GUIUtility.systemCopyBuffer = CleanUpStackTraces().Unformatted();
+        }
+
+        [MenuItem(MenuGroupPath + "Log Entry Context Menu &`")]
+        public static void LogEntryContextMenu() {
+            if (!EditorHelper.IsConsoleFocused()) {
+                // the default action of the shortcut we are overriding
+                return;
+            }
+
+            EditorUtility.DisplayCustomMenu(new(Event.current.mousePosition, Vector2.zero),
+                new[] {
+                    new GUIContent("Open First Link"),
+                    new GUIContent("Re-Log Linked")
+                },
+                -1,
+                (userData, options, selected) => {
+                    switch (selected) {
+                        case 0: openFirstLink(); break;
+                        case 1: relogLinked(); break;
+                    }
+                },
+                null);
+
+            return;
+
+            [MenuItem(MenuGroupPath + "Open First Link &1")]
+            void openFirstLink() {
+                EditorApplication.ExecuteMenuItem("Edit/Copy");
+
+                try {
+                    CleanUpStackTraces().Unformatted().ExtractFilesPaths().First().Value.OpenAsset();
+                }
+                catch (Exception) {
+                    "No paths in selected log".LOG();
+                }
+            }
+
+            [MenuItem(MenuGroupPath + "Re-Log Linked &2")]
+            void relogLinked() {
+                EditorApplication.ExecuteMenuItem("Edit/Copy");
+                CleanUpStackTraces().Unformatted().LinkPaths().LOG();
+            }
         }
 
         private static string CleanUpStackTraces() {
             const string pattern = @"(Rethrow as _: .*|.*[:\.].*\(.*\))";
-            return Regex.Split(GUIUtility.systemCopyBuffer.LOG(), @"\r?\n")
-                .Where(line => !Regex.IsMatch(line.Trim(), pattern) && !line.IsNullOrWhiteSpace())
-                .Join("\n").LOG();
+
+            List<string> result = new();
+
+            foreach (string line in Regex.Split(GUIUtility.systemCopyBuffer, @"\r?\n")) {
+                if (Regex.IsMatch(line.Trim(), pattern) || line.IsNullOrWhiteSpace())
+                    break;
+
+                result.Add(line);
+            }
+
+            return result.Join("\n");
         }
 
         [MenuItem(MenuGroupPath + "Clear Console &x")]

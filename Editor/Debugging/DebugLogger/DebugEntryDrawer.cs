@@ -19,6 +19,7 @@ namespace DevelopmentTools.Editor.Debugging {
         private static GUILayoutOption width22;
 
         protected override void Initialize() {
+            base.Initialize();
             entry = (DebugEntry) Property.ValueEntry.WeakSmartValue;
         }
 

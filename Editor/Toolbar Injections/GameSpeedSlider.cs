@@ -25,8 +25,12 @@ namespace DevelopmentTools.Editor.Toolbar_Injections {
 
             Time.timeScale = GUI.HorizontalSlider(sliderRect, Time.timeScale, 0, 3);
 
+            EditorGUI.BeginDisabledGroup(Mathf.Approximately(Time.timeScale, 1));
+
             if (GUI.Button(buttonRect, "x1"))
                 Time.timeScale = 1;
+
+            EditorGUI.EndDisabledGroup();
         }
 
     }

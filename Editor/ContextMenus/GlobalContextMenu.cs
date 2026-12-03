@@ -2,6 +2,7 @@
 using System;
 using DevelopmentEssentials.Extensions.Unity;
 using DevelopmentTools.Editor.AttributeDrawers;
+using DevelopmentTools.Editor.Debugging.DebugFields;
 using Sirenix.Utilities.Editor;
 using UnityEditor;
 using UnityEngine;
@@ -52,12 +53,16 @@ namespace DevelopmentTools.Editor.ContextMenus {
                 bool repaint    = ConstantRepaint;
                 bool folderLock = FolderLock;
 
+                GUILayout.BeginHorizontal();
+
                 if (repaint)
                     GUIHelper.PushColor(Color.red);
 
-                GUILayout.BeginHorizontal();
                 if (GUILayout.Button("Constant Repaint"))
                     EditorPrefs.SetBool(nameof(ConstantRepaint), !repaint);
+
+                if (repaint)
+                    GUIHelper.PopColor();
 
                 if (GUILayout.Button(new GUIContent(folderLock ? lockedIcon : unlockedIcon, "Lock folders out"), GUI.skin.label, GUILayout.Width(22), GUILayout.ExpandHeight(true))) {
                     EditorPrefs.SetBool(nameof(FolderLock), !FolderLock);
@@ -65,9 +70,6 @@ namespace DevelopmentTools.Editor.ContextMenus {
                 }
 
                 GUILayout.EndHorizontal();
-
-                if (repaint)
-                    GUIHelper.PopColor();
             };
         }
 

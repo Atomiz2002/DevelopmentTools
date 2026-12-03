@@ -17,10 +17,9 @@ using Object = UnityEngine.Object;
 
 namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
 
-    public class RealtimeDebuggerWindow : OdinEditorWindow {
+    public class RealtimeDebuggerWindow : OdinEditorWindowSingleton<RealtimeDebuggerWindow> {
 
         private const  BindingFlags Flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-        private static bool         autoOpenedWindowOnce;
 
         private static readonly Dictionary<object, Func<object, bool>> _cachedProperties = new();
 
@@ -29,23 +28,6 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
             OnBeginListElementGUI = nameof(DrawCachedProperties1),
             OnEndListElementGUI = nameof(DrawCachedProperties2))]
         private List<object> cachedProperties;
-
-        private static RealtimeDebuggerWindow instance;
-
-        private static RealtimeDebuggerWindow Instance {
-            get {
-                if (instance)
-                    return instance;
-
-                if (autoOpenedWindowOnce)
-                    return new();
-
-                autoOpenedWindowOnce = true;
-                return instance = GetWindow(true);
-            }
-        }
-
-        private static RealtimeDebuggerWindow GetWindow(bool focus) => GetWindow<RealtimeDebuggerWindow>(nameof(RealtimeDebuggerWindow).ToTitleCase(), focus);
 
         [MenuItem(EngineSettings.MenuWindowPath + "Realtime Debugger #&r")]
         public static void TryShowWindow() => GetWindow(true);

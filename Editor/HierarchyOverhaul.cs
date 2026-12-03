@@ -8,6 +8,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 #if DEVELOPMENT_TOOLS_EDITOR_TMP
 using TMPro;
 #endif
@@ -23,11 +24,18 @@ namespace DevelopmentTools.Editor {
         private const string IconPrefKey = nameof(HierarchyOverhaul) + ".Icon";
         private const string PlayPrefKey = nameof(HierarchyOverhaul) + ".Play";
         private const string TextPrefKey = nameof(HierarchyOverhaul) + ".Text";
-
-        // todo editor setting to enable/disable for play mode
+        private const string ShowPrefKey = nameof(HierarchyOverhaul) + ".Show.";
 
         static HierarchyOverhaul() {
             EditorApplication.hierarchyWindowItemOnGUI += OnHierarchyGUI;
+
+            EditorSceneManager.sceneOpened += (scene, _) => {
+                foreach (GameObject root in scene.GetRootGameObjects())
+                foreach (Transform t in root.GetComponentsInChildren<Transform>(true)) {
+                    if (EditorPrefs.HasKey(ShowPrefKey + t.gameObject.GlobalId().targetObjectId))
+                        t.Ping();
+                }
+            };
 
             EditorApplication.playModeStateChanged += _ => EditorHelper.ClearCachedIcons();
 
@@ -52,6 +60,30 @@ namespace DevelopmentTools.Editor {
             if (Application.isPlaying && !EditorPrefs.GetBool(PlayPrefKey))
                 return;
 
+            Object o = EditorUtility.InstanceIDToObject(instanceID);
+
+            MarkPingedGOs(o, selectionRect);
+            DrawIconText(instanceID, selectionRect, o);
+        }
+
+        private static void MarkPingedGOs(Object o, Rect selectionRect) {
+            if (o.IsNot(out GameObject go))
+                return;
+
+            ulong id = go.GlobalId().targetObjectId;
+
+            if (Event.current.isKey && Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.S && selectionRect.Contains(Event.current.mousePosition)) {
+                if (EditorPrefs.HasKey(ShowPrefKey + id))
+                    EditorPrefs.DeleteKey(ShowPrefKey + id);
+                else
+                    EditorPrefs.SetString(ShowPrefKey + id, null);
+            }
+
+            if (EditorPrefs.HasKey(ShowPrefKey + id))
+                selectionRect.DrawColoredTexture(Color.cyan.A(.2f));
+        }
+
+        private static void DrawIconText(int instanceID, Rect selectionRect, Object o) {
             try {
 #if UNITY_6000_0 || UNITY_6000_3
                 if (EditorUtility.EntityIdToObject(instanceID).IsNot(out GameObject go))
@@ -59,7 +91,7 @@ namespace DevelopmentTools.Editor {
 
                 EntityId[] selection = Selection.entityIds;
 #else
-                if (EditorUtility.InstanceIDToObject(instanceID).IsNot(out GameObject go))
+                if (o.IsNot(out GameObject go))
                     return;
 
                 int[] selection = Selection.instanceIDs;

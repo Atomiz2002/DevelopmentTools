@@ -4,11 +4,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using DevelopmentEssentials.Extensions.CS;
-using DevelopmentEssentials.Extensions.Unity;
 using DevelopmentTools.Settings;
 using JetBrains.Annotations;
 using Sirenix.OdinInspector;
-using Sirenix.Utilities;
 using UnityEditor;
 using UnityEngine;
 #if DEVELOPMENT_TOOLS_EDITOR_UNI_TASK
@@ -20,33 +18,14 @@ using System.Threading.Tasks;
 
 namespace DevelopmentTools.Editor.Debugging.DebugFields {
 
-    public class DebugFields : OdinEditorWindow {
+    public class DebugFields : OdinEditorWindowSingleton<DebugFields> {
 
 #if UNITY_EDITOR && !SIMULATE_BUILD
-
-        private static bool autoOpenedWindowOnce;
 
         [ListDrawerSettings(IsReadOnly = true, DefaultExpandedState = true, ShowFoldout = false, ShowItemCount = false, DraggableItems = false)]
         public List<DebugFieldsValues> debugFields = new();
 
         private IDisposable eventDebugField;
-
-        private static DebugFields instance;
-
-        private static DebugFields Instance {
-            get {
-                if (instance)
-                    return instance;
-
-                if (autoOpenedWindowOnce)
-                    return new();
-
-                autoOpenedWindowOnce = true;
-                return instance = GetWindow(true);
-            }
-        }
-
-        private static DebugFields GetWindow(bool focus) => GetWindow<DebugFields>(nameof(DebugFields).ToTitleCase(), focus);
 
         protected override void OnEnable() {
             base.OnEnable();
