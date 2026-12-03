@@ -28,7 +28,7 @@ namespace DevelopmentTools.IndexedList {
         private int Behave(int i) {
             return Behaviour switch {
                 IndexedListBehaviour.Loop  => Count == 0 ? 0 : (i + Count) % Count,
-                IndexedListBehaviour.Clamp => Mathf.Clamp(i, 0, Count - 1),
+                IndexedListBehaviour.Clamp => Count == 0 ? 0 : Mathf.Clamp(i, 0, Count - 1),
                 _                          => i
             };
         }
@@ -40,20 +40,22 @@ namespace DevelopmentTools.IndexedList {
 
                 i = Behave(i);
 
-                if (0 <= i && i < Count && Behaviour == IndexedListBehaviour.Default)
+                if (i < 0 || i >= Count) // Default behaviour: out of range -> default instead of throwing
                     return default;
 
                 return base[i];
             }
             set {
-                if (Count == 0)
+                i = Behave(i);
+
+                if (i < 0 || i >= Count)
                     return;
 
-                base[Behave(i)] = value;
+                base[i] = value;
             }
         }
 
-        public static implicit operator T(IndexedList<T> source) => source[source.i];
+        public static implicit operator T(IndexedList<T> source) => source == null ? default : source[source.i];
 
     }
 

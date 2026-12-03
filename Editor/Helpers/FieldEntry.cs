@@ -11,11 +11,15 @@ namespace DevelopmentTools.Editor.Helpers {
         public Func<object, string> error;
         public bool                 errored;
 
+        /// Field type when <see cref="value"/> is null (e.g. an empty object field)
+        public Type type;
+
         public FieldEntry(string label, object value, string info = null, bool visible = true) {
             this.label   = label;
             this.value   = value;
             this.info    = info;
             this.visible = visible;
+            type         = value?.GetType();
         }
 
         public FieldEntry(string label, object value, Func<object, bool> validation, Func<object, string> error, string info = null, bool visible = true) : this(label, value, info, visible) {
@@ -28,4 +32,4 @@ namespace DevelopmentTools.Editor.Helpers {
 
     }
 
-}
+}

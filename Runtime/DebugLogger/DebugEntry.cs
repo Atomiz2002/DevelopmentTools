@@ -3,7 +3,9 @@ using System;
 using DevelopmentEssentials.Extensions.CS;
 using DevelopmentEssentials.Extensions.Unity;
 using DevelopmentEssentials.Extensions.Unity.ExtendedLogger;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 #if UNITY_EDITOR && !SIMULATE_BUILD && ENABLE_LOGS
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -13,6 +15,7 @@ using System.Text.RegularExpressions;
 using JetBrains.Annotations;
 using UnityEngine;
 using Color = System.Drawing.Color;
+using Object = UnityEngine.Object;
 #endif
 
 namespace DevelopmentTools {
@@ -62,9 +65,12 @@ namespace DevelopmentTools {
             try { // TODO parametersValues as details if method takes no parameters
                 this.guid   = guid;
                 this.color  = color;
-                stackFrames = (stackTrace ??= new(3, true)).GetFrames()!;
+                stackFrames = (stackTrace ??= new(3, true)).GetFrames() ?? Array.Empty<StackFrame>();
 
-                StackFrame frame = stackFrames[0];
+                if (stackFrames.Length == 0)
+                    stackFrames = new StackTrace(true).GetFrames() ?? Array.Empty<StackFrame>();
+
+                StackFrame frame = stackFrames.FirstOrDefault();
 
                 filePath     = frame.GetFileName();
                 lineNumber   = frame.GetFileLineNumber();
@@ -121,7 +127,10 @@ namespace DevelopmentTools {
 #endif
         }
 
-        public void AddIcons(params Texture2D[] textures) => Icons.AddRange(textures);
+        public void AddIcons(params Texture2D[] textures) {
+            if (textures != null)
+                Icons.AddRange(textures.Where(t => t));
+        }
 
         public void AddDetails([NotNull] string details) {
             TimeSpan delay          = TimeSpan.FromSeconds(Time.realtimeSinceStartupAsDouble) - timestamp;
@@ -132,8 +141,10 @@ namespace DevelopmentTools {
             for (int i = 0; i < Details.Count; i++)
                 if (Details[i].details.IsNullOrEmpty()) {
                     Details[i] = (details, displayedDelay);
-                    break;
+                    return;
                 }
+
+            Details.Add((details, displayedDelay)); // no empty slot to reuse
         }
 
         /// Will apply colors only if <paramref name="parametersValues"/> is not null
@@ -156,28 +167,28 @@ namespace DevelopmentTools {
             this.returnValueFormatting  =   returnValueFormatting ?? (x => x);
 
             (string className, string methodName, string suffix) = DebugLogger.GetHumanReadableCaller(frame);
-            MethodBase method     = frame.GetMethod();
+            MethodBase method     = frame?.GetMethod();
             MethodInfo methodInfo = method as MethodInfo;
-            Type       classType  = method.DeclaringType!;
+            Type       classType  = method?.DeclaringType;
 
-            if (method.TryGet(out ColoredLogsAttribute methodAttribute))
+            if (method != null && method.TryGet(out ColoredLogsAttribute methodAttribute))
                 methodNameFormatting += name => name.Colored(methodAttribute.Color);
 
-            if (classType.TryGet(out ColoredLogsAttribute classAttribute))
+            if (classType != null && classType.TryGet(out ColoredLogsAttribute classAttribute))
                 classNameFormatting += name => name.Colored(classAttribute.Color);
 
             string callerClassName  = classNameFormatting($"{CleanUp(className)}.");
             string callerMethodName = methodNameFormatting($"{CleanUp(methodName)}()");
             string callerSuffix     = suffix.IsNullOrWhiteSpace() ? string.Empty : suffixFormatting($"[{suffix}]");
-            string callerLineNumber = lineNumberFormatting($":{frame.GetFileLineNumber()}");
+            string callerLineNumber = lineNumberFormatting($":{frame?.GetFileLineNumber() ?? 0}");
 
             string returnTypeName  = methodInfo?.ReturnType.Name;
-            string returnTypeValue = returnTypeName == "Void" ? string.Empty : $"\n{paramLabelFormatting("returned:")} {paramValueFormatting(CleanUp(returnTypeName))}";
+            string returnTypeValue = returnTypeName is null or "Void" ? string.Empty : $"\n{paramLabelFormatting("returned:")} {paramValueFormatting(CleanUp(returnTypeName))}";
 
             if (parametersValues == null)
                 return $"{callerClassName}{callerMethodName}{callerSuffix}{callerLineNumber}{returnTypeValue}";
 
-            ParameterInfo[] parametersInfo       = method.GetParameters();
+            ParameterInfo[] parametersInfo       = method?.GetParameters() ?? Array.Empty<ParameterInfo>();
             string          parametersWithValues = string.Empty;
 
             if (parametersInfo.Length > 0)
@@ -197,7 +208,7 @@ namespace DevelopmentTools {
             this.returnValue = CleanUp(returnValue);
             InfoContainer.ExtractAndModifyInfo(typeof(DebugEntry), ref this.returnValue, ref Icons);
 
-            DisplayedCallerSignature += $" {returnValueFormatting(this.returnValue)}";
+            DisplayedCallerSignature += $" {(returnValueFormatting ?? (x => x))(this.returnValue)}";
         }
 
         private string CleanUp(object type) {
@@ -207,7 +218,7 @@ namespace DevelopmentTools {
         }
 
         public void OpenCaller() {
-            StackFrame frame  = stackFrames[0];
+            StackFrame frame  = stackFrames?.FirstOrDefault();
             string     path   = filePath;
             int        line   = lineNumber;
             int        column = columnNumber;
@@ -218,7 +229,16 @@ namespace DevelopmentTools {
                 column = frame.GetFileColumnNumber();
             }
 
-            AssetDatabase.OpenAsset(AssetDatabase.LoadMainAssetAtPath(path!.StartAt("Assets")), line, column);
+            if (path.IsNullOrWhiteSpace())
+                return;
+
+            path = path.Replace('\\', '/');
+            Object asset = path.Contains("Assets/") ? AssetDatabase.LoadMainAssetAtPath(path.StartAt("Assets/")) : null;
+
+            if (asset)
+                AssetDatabase.OpenAsset(asset, line, column);
+            else if (System.IO.File.Exists(path))
+                UnityEditorInternal.InternalEditorUtility.OpenFileAtLineExternal(path, line, column);
         }
 
         public override string ToString() =>

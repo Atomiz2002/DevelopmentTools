@@ -13,10 +13,9 @@ using Sirenix.Utilities;
 using Sirenix.Utilities.Editor;
 using UnityEditor;
 using UnityEngine;
+using DevelopmentTools.Settings;
 #if DEVELOPMENT_TOOLS_EDITOR_UNI_TASK
 using Cysharp.Threading.Tasks;
-using DevelopmentTools.Settings;
-
 #else
 using System.Threading.Tasks;
 #endif
@@ -77,7 +76,9 @@ namespace DevelopmentTools.Editor.Debugging {
             DrawButtons();
             EditorGUILayout.Space(1);
             DrawEntries();
-            Repaint();
+
+            if (EditorApplication.isPlaying) // entries only change while playing
+                Repaint();
         }
 
         private void DrawGroupEditor() {
@@ -104,10 +105,10 @@ namespace DevelopmentTools.Editor.Debugging {
                 groups[i] = GUILayout.TextField(groups[i], new GUIStyle(GUI.skin.textField) { normal = { textColor = color }, focused = { textColor = color } });
             }
 
-            string focusedControl = GUI.GetNameOfFocusedControl();
-            int    focusedIndex   = focusedControl.Length - 1;
+            string focusedControl = GUI.GetNameOfFocusedControl() ?? string.Empty;
+            int    focusedIndex   = focusedControl.Length > 0 && focusedControl.All(c => c == '.') ? focusedControl.Length - 1 : -1; // our fields are named ".", "..", ...
 
-            if (focusedIndex >= 0) {
+            if (focusedIndex >= 0 && focusedIndex < groups.Count) {
                 if (enterPressed) {
                     Event.current.Use();
 
@@ -136,8 +137,11 @@ namespace DevelopmentTools.Editor.Debugging {
                     }
                 }
                 else if (backspacePressed) {
-                    if (groups[focusedIndex].IsNullOrWhiteSpace() && indexToFocus > 0)
-                        indexToFocus--;
+                    if (groups[focusedIndex].IsNullOrWhiteSpace() && focusedIndex > 0) { // backspace on an empty field removes it
+                        Event.current.Use();
+                        groups.RemoveAt(focusedIndex);
+                        indexToFocus = focusedIndex - 1;
+                    }
                 }
             }
 
@@ -247,7 +251,8 @@ namespace DevelopmentTools.Editor.Debugging {
                 DebugEntries.Clear();
             else {
                 foreach (string group in SelectedGroups)
-                    DebugEntries[group].Clear();
+                    if (DebugEntries.TryGetValue(group, out List<DebugEntry> entries))
+                        entries.Clear();
             }
         }
 
@@ -376,8 +381,7 @@ namespace DevelopmentTools.Editor.Debugging {
         [MenuItem(EngineSettings.MenuWindowPath + "DebugLogger/Edit Groups ^e")]
         [MenuItem("CONTEXT/DebugLogger/Edit Groups ^e")]
         private static void EditGroups() {
-            if (!EngineSettings.TryFocusWindow(DebugLogger.I.name))
-                return;
+            DebugLogger.TryShowWindow(); // focuses or opens the logger inspector
 
             groups       = ExistingGroups.ToList();
             indexToFocus = groups.Count - 1;
@@ -395,17 +399,25 @@ namespace DevelopmentTools.Editor.Debugging {
 
             #endregion
 
+            if (groups == null)
+                return;
+
             Directory.CreateDirectory(DebugLogger.GroupsDir);
 
-            foreach (string path in Directory.GetFiles(DebugLogger.GroupsDir))
-                File.Delete(path);
+            groups = groups.Where(g => !g.IsNullOrWhiteSpace() && g.IsValidClassName()).Distinct().ToList();
 
-            groups.RemoveAll(x => x.IsNullOrWhiteSpace());
+            string          relativeDir = "Assets/" + Path.GetRelativePath(Application.dataPath, DebugLogger.GroupsDir).Replace('\\', '/');
+            List<string>    existing    = ExistingGroups.ToList();
+            List<string>    addSymbols  = new();
+            List<string>    remove      = existing.Except(groups).ToList();
+
+            // delete removed groups only (keeps the .meta/GUIDs of the others)
+            foreach (string group in remove) {
+                AssetDatabase.DeleteAsset($"{relativeDir}/{group}.cs");
+                DebugLogger.I.SelectedGroups.Remove(group);
+            }
 
             foreach (string group in groups) {
-                if (!group.IsValidClassName())
-                    continue;
-
                 #region script
 
                 // @formatter:off
@@ -443,7 +455,7 @@ namespace DevelopmentTools.Editor.Debugging {
                                 "            [Conditional(conditional)] [HideInCallstack] public static void LogDetails    (params object[] details) => AddDetails    (\"" + group + "\", details);\n" +
                                 "            [Conditional(conditional)] [HideInCallstack] public static void LogReturn     (object returnValue)      => SetReturn     (\"" + group + "\", returnValue);\n" +
                                 "\n" +
-                                "            [Conditional(conditional)] [HideInCallstack] public static void LogSeparator() => DebugLogger.LogSeparator(false, null, \"" + group + "\");" +
+                                "            [Conditional(conditional)] [HideInCallstack] public static void LogSeparator() => DebugLogger.LogSeparator(false, null, \"" + group + "\");\n" +
                                 "        }\n" +
                                 "\n" +
                                 "    }\n" +
@@ -455,20 +467,25 @@ namespace DevelopmentTools.Editor.Debugging {
                 #endregion
 
                 string scriptPath = Path.Combine(DebugLogger.GroupsDir, group + ".cs");
-                File.WriteAllText(scriptPath, script);
-                AssetDatabase.ImportAsset(scriptPath, ImportAssetOptions.ForceUpdate);
+                if (!File.Exists(scriptPath) || File.ReadAllText(scriptPath) != script)
+                    File.WriteAllText(scriptPath, script);
 
-                if (!ExistingGroups.Contains(group)) {
-                    EditorHelper.AddSymbol(DebugLogger.GetGroupName(group));
-                    DebugLogger.I.SelectedGroups.Add(group);
+                if (!existing.Contains(group)) {
+                    addSymbols.Add(DebugLogger.GetGroupName(group));
+                    if (!DebugLogger.I.SelectedGroups.Contains(group))
+                        DebugLogger.I.SelectedGroups.Add(group);
                 }
             }
 
             string asmdefRefPath = Path.Combine(DebugLogger.GroupsDir, "_developmentTools.asmref");
-            File.WriteAllText(asmdefRefPath, asmdefRef);
-            AssetDatabase.ImportAsset(asmdefRefPath, ImportAssetOptions.ForceUpdate);
+            if (!File.Exists(asmdefRefPath))
+                File.WriteAllText(asmdefRefPath, asmdefRef);
 
-            AssetDatabase.Refresh();
+            EditorUtility.SetDirty(DebugLogger.I);
+            AssetDatabase.Refresh(); // imports the new/changed scripts (relative paths not needed)
+
+            // single define write = single recompile
+            EditorHelper.SetSymbols(addSymbols, remove.Select(DebugLogger.GetGroupName));
 
             groups = null;
         }

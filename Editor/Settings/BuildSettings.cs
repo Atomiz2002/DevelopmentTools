@@ -29,7 +29,7 @@ namespace DevelopmentTools.Editor.Settings {
                 if (EditorHelper.IsSymbolDefined(symbol))
                     currentSymbols.Add(symbol);
 
-#if DEVELOPMENT_TOOLS_RUNTIME_ODIN_INSPECTOR
+#if DEVELOPMENT_TOOLS_EDITOR_ODIN_INSPECTOR // RUNTIME_* defines aren't visible in the editor assembly
             foreach (string symbol in DebugLogger.GetSymbols())
                 if (EditorHelper.IsSymbolDefined(symbol))
                     currentSymbols.Add(symbol);
@@ -173,11 +173,11 @@ namespace DevelopmentTools.Editor.Settings {
             EditorGUI.BeginDisabledGroup(!updatable);
 
             if (GUILayout.Button("Apply Updated Symbols", new GUIStyle(GUI.skin.button) { fontStyle = updatable ? FontStyle.Bold : FontStyle.Normal })) {
-                foreach (string s in symbols)
-                    EditorHelper.RemoveSymbol(s);
-
-                foreach (string s in currentSymbols)
-                    EditorHelper.AddSymbol(s);
+                IEnumerable<string> managed = symbols;
+#if DEVELOPMENT_TOOLS_EDITOR_ODIN_INSPECTOR
+                managed = managed.Concat(DebugLogger.GetSymbols());
+#endif
+                EditorHelper.SetSymbols(currentSymbols.ToArray(), managed.Except(currentSymbols).ToArray()); // single recompile
             }
 
             EditorGUI.EndDisabledGroup();
@@ -241,14 +241,13 @@ namespace DevelopmentTools.Editor.Settings {
         }
 
         private static string IncrementVersion(int incrementPart) {
-            string   oldVersion = PlayerSettings.bundleVersion;
+            string   oldVersion = PlayerSettings.bundleVersion ?? string.Empty;
             string[] parts      = oldVersion.Split('.');
-            if (parts.Length != 3)
-                return null;
 
-            int major = int.Parse(parts[0]);
-            int minor = int.Parse(parts[1]);
-            int patch = int.Parse(parts[2]);
+            if (parts.Length != 3 || !int.TryParse(parts[0], out int major) || !int.TryParse(parts[1], out int minor) || !int.TryParse(parts[2], out int patch)) {
+                EditorUtility.DisplayDialog("Invalid version", $"Bundle version \"{oldVersion}\" isn't in the major.minor.patch format.", "Ok");
+                return null;
+            }
 
             if (incrementPart == 0) {
                 major++;
@@ -282,9 +281,7 @@ namespace DevelopmentTools.Editor.Settings {
 #endif
 
         public static void PrepareForDevelopmentBuild() {
-            EditorHelper.RemoveSymbol("SIMULATE_BUILD");
-            EditorHelper.RemoveSymbol("ONLY_EXCEPTIONS");
-            EditorHelper.AddSymbol("ENABLE_LOGS");
+            EditorHelper.SetSymbols(new[] { ENABLE_LOGS }, new[] { EngineSettings.SIMULATE_BUILD, ONLY_EXCEPTIONS });
 
             EditorUserBuildSettings.development = true;
 
@@ -295,14 +292,11 @@ namespace DevelopmentTools.Editor.Settings {
             PlayerSettings.SetIl2CppCompilerConfiguration(NamedBuildTarget.Standalone, compilerConfiguration);
 
             AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
         }
 
         private static void PrepareForReleaseBuild() {
             // symbols
-            EditorHelper.RemoveSymbol("SIMULATE_BUILD");
-            EditorHelper.RemoveSymbol("ONLY_EXCEPTIONS");
-            EditorHelper.RemoveSymbol("ENABLE_LOGS");
+            EditorHelper.SetSymbols(null, new[] { EngineSettings.SIMULATE_BUILD, ONLY_EXCEPTIONS, ENABLE_LOGS });
 
             EditorUserBuildSettings.development = false;
 
@@ -313,7 +307,6 @@ namespace DevelopmentTools.Editor.Settings {
             PlayerSettings.SetIl2CppCompilerConfiguration(NamedBuildTarget.Standalone, compilerConfiguration);
 
             AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
         }
 
         private static void WebGLSetupCrazyGames() {
@@ -325,9 +318,13 @@ namespace DevelopmentTools.Editor.Settings {
 
             // Enable the crazySDK.jslib for WebGL.
             string         pluginPath = "Assets/Plugins/crazySDK.jslib";
-            PluginImporter importer   = AssetImporter.GetAtPath(pluginPath) as PluginImporter;
-            importer.SetCompatibleWithPlatform(BuildTarget.WebGL, true);
-            importer.SaveAndReimport();
+            if (AssetImporter.GetAtPath(pluginPath) is PluginImporter importer) {
+                importer.SetCompatibleWithPlatform(BuildTarget.WebGL, true);
+                importer.SaveAndReimport();
+            }
+            else {
+                Debug.LogWarning($"Plugin not found: {pluginPath}");
+            }
 
             EditorUtility.DisplayDialog("Success", "WebGL settings applied for build type: CrazyGames", "Ok");
         }
@@ -341,9 +338,10 @@ namespace DevelopmentTools.Editor.Settings {
 
             // Exclude the crazySDK.jslib for WebGL.
             string         pluginPath = "Assets/Plugins/crazySDK.jslib";
-            PluginImporter importer   = AssetImporter.GetAtPath(pluginPath) as PluginImporter;
-            importer.SetCompatibleWithPlatform(BuildTarget.WebGL, false);
-            importer.SaveAndReimport();
+            if (AssetImporter.GetAtPath(pluginPath) is PluginImporter importer) {
+                importer.SetCompatibleWithPlatform(BuildTarget.WebGL, false);
+                importer.SaveAndReimport();
+            }
 
             EditorUtility.DisplayDialog("Success", "WebGL settings applied for build type: Self Hosted", "Ok");
         }

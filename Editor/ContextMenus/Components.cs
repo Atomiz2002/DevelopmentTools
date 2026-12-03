@@ -16,7 +16,7 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
         [MenuItem("CONTEXT/Component/Paste Component Values (swap)", priority = 505)]
         private static void SwapWithClipboard(MenuCommand command) {
-            if (!command.context.Is(out Component target)) return;
+            if (!command.context.Is(out Component target) || target is Transform) return; // Transform can't be buffered on a temp object
 
             // 1. Snapshot target state (Editor-fidelity)
             string targetData = target.ToEditorJson();
@@ -29,6 +29,9 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
             try {
                 Component buffer = temp.AddComponent(target.GetType());
+                if (!buffer)
+                    return;
+
                 buffer.FromEditorJson(targetData);
                 ComponentUtility.CopyComponent(buffer);
             }
@@ -42,8 +45,14 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
         [MenuItem("GameObject/Transfer Components")]
         private static void SwapComponents() {
+            if (!SwapComponentValidator())
+                return;
+
             GameObject g1 = (GameObject) Selection.objects[0];
             GameObject g2 = (GameObject) Selection.objects[1];
+
+            // drop stale picks (destroyed, or from a previous selection)
+            selectedComponents.RemoveWhere(c => !c || (c.gameObject != g1 && c.gameObject != g2));
 
             List<Component> c1 = g1.GetComponents<Component>().Where(c => !c.Is<Transform>()).ToList();
             List<Component> c2 = g2.GetComponents<Component>().Where(c => !c.Is<Transform>()).ToList();
@@ -72,7 +81,10 @@ namespace DevelopmentTools.Editor.ContextMenus {
                     Undo.RecordObject(g1, undoName);
                     Undo.RecordObject(g2, undoName);
 
-                    foreach (Component c in selectedComponents) {
+                    foreach (Component c in selectedComponents.ToArray()) {
+                        if (!c)
+                            continue;
+
                         GameObject target = c.gameObject == g1 ? g2 : g1;
                         ComponentUtility.CopyComponent(c);
                         if (target.TryGetComponent(c.GetType(), out Component tc))
@@ -165,9 +177,10 @@ namespace DevelopmentTools.Editor.ContextMenus {
             }
         }
 
-        [MenuItem("GameObject/Swap Components", true)]
+        [MenuItem("GameObject/Transfer Components", true)]
         private static bool SwapComponentValidator() {
-            return Selection.objects.Length == 2 && Selection.objects[0].Is<GameObject>() && Selection.objects[1].Is<GameObject>();
+            Object[] objects = Selection.objects;
+            return objects.Length == 2 && objects[0].Is<GameObject>() && objects[1].Is<GameObject>() && objects[0] != objects[1];
         }
 
     }

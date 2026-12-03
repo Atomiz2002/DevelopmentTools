@@ -27,16 +27,21 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
         [ListDrawerSettings(
             OnBeginListElementGUI = nameof(DrawCachedProperties1),
             OnEndListElementGUI = nameof(DrawCachedProperties2))]
-        private List<object> cachedProperties;
+        private List<object> cachedProperties = new();
 
         [MenuItem(EngineSettings.MenuWindowPath + "Realtime Debugger #&r")]
         public static void TryShowWindow() => GetWindow(true);
 
         public static void CacheProperty<T>(T obj, Func<T, bool> condition = null, bool openWindow = false) {
-            if (!_cachedProperties.ContainsKey(obj))
-                Instance.cachedProperties.Add(obj);
+            if (obj == null)
+                return;
 
-            _cachedProperties[obj] = o => condition.InvokeSafe((T) o);
+            // no condition = always shown (InvokeSafe on a null func would return false)
+            _cachedProperties[obj] = condition == null ? _ => true : o => condition.InvokeSafe((T) o);
+
+            Instance.cachedProperties ??= new();
+            if (!Instance.cachedProperties.Contains(obj))
+                Instance.cachedProperties.Add(obj);
 
             if (openWindow)
                 TryShowWindow();
@@ -58,7 +63,7 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
         private void CachePropertiesOnSceneLoad(Scene scene, LoadSceneMode loadSceneMode) {
             CacheProperties();
 
-            if (autoOpenedWindowOnce || !cachedProperties.Any())
+            if (autoOpenedWindowOnce || cachedProperties is not { Count: > 0 })
                 return;
 
             TryShowWindow();
@@ -67,6 +72,10 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
 
         protected void OnInspectorUpdate() {
             List<object> list = new();
+
+            // prune destroyed objects
+            foreach (object dead in _cachedProperties.Keys.Where(k => k is Object u && !u).ToArray())
+                _cachedProperties.Remove(dead);
 
             foreach ((object key, Func<object, bool> condition) in _cachedProperties)
                 if (condition.InvokeSafe(key))
@@ -77,6 +86,9 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
         }
 
         private void DrawCachedProperties1(int i) {
+            if (cachedProperties == null || i < 0 || i >= cachedProperties.Count)
+                return;
+
             object obj = cachedProperties[i];
             Object o   = obj as Object;
 
@@ -90,6 +102,9 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
         }
 
         private void DrawCachedProperties2(int i) {
+            if (cachedProperties == null || i < 0 || i >= cachedProperties.Count)
+                return;
+
             object obj = cachedProperties[i];
             Object o   = obj as Object;
 
@@ -110,10 +125,10 @@ namespace DevelopmentTools.Editor.Debugging.RealtimeDebugger {
                 if (!debugBehaviour && !members.Any(m => m.TryGet(out RealtimeDebugAttribute _)))
                     continue;
 
-                cachedProperties.Add(behaviour);
+                _cachedProperties[behaviour] = _ => true; // OnInspectorUpdate rebuilds the displayed list from here
             }
 
-            cachedProperties.Reverse();
+            OnInspectorUpdate();
         }
 
     }

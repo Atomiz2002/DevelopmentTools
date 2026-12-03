@@ -44,7 +44,7 @@ namespace DevelopmentTools {
         }
 
         public static void ExtractInfo<TResult>(object key, object input, ref List<TResult> output, bool add = true) {
-            if (add)
+            if (add && output != null)
                 output.AddRange(ExtractInfo<TResult>(key, input));
             else
                 output = ExtractInfo<TResult>(key, input).ToList();

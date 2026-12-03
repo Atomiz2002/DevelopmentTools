@@ -21,26 +21,18 @@ namespace DevelopmentTools.Editor {
                 if (selectionRect.height > 16)
                     return;
 
-                Object           asset = guid.LoadAssetByGUID();
-                IHaveIconPreview icon  = asset as IHaveIconPreview;
+                if (string.IsNullOrEmpty(guid))
+                    return;
 
-                if (asset.GetIcon(true) == null || !icon?.Icon)
+                // only assets implementing IHaveIconPreview draw a custom icon
+                if (guid.LoadAssetByGUID() is not IHaveIconPreview icon || !icon.Icon)
                     return;
 
                 bool selected = Selection.assetGUIDs.Contains(guid);
                 bool active   = EditorWindow.focusedWindow.n()?.GetType().Name == "ProjectBrowser";
 
-#if UNITY_6000_0 || UNITY_6000_3
-                EntityId[] selection = Selection.entityIds;
-#else
-                int[] selection = Selection.instanceIDs;
-#endif
-
-                if (selection.Length <= 3) {
-                    if (selected && active && icon.Icon) {
-                        asset.SetIcon(icon);
-                    }
-                }
+                if (selected && active && Selection.count <= 3 && icon is Object asset)
+                    asset.SetIcon(icon);
 
                 icon.DrawIcon(selectionRect, ScaleMode.StretchToFill, selected, active);
             }

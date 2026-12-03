@@ -14,13 +14,15 @@ namespace DevelopmentTools.Editor.AttributeDrawers {
         private const float DropZoneHeight = 50f;
         private const float Spacing        = 5f;
 
-        private Texture2D inspectorBg;
-        private GUIStyle  dropAreaStyle;
+        private static Texture2D inspectorBg; // shared: one texture per drawer instance leaked every inspector rebuild
+        private        GUIStyle  dropAreaStyle;
 
         protected override void Initialize() {
-            inspectorBg = new(1, 1);
-            inspectorBg.SetPixel(0, 0, new(0.2f, 0.2f, 0.2f));
-            inspectorBg.Apply();
+            if (!inspectorBg) {
+                inspectorBg = new(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+                inspectorBg.SetPixel(0, 0, new(0.2f, 0.2f, 0.2f));
+                inspectorBg.Apply();
+            }
 
             dropAreaStyle = new(GUI.skin.label) {
                 alignment = TextAnchor.MiddleCenter,
@@ -42,24 +44,44 @@ namespace DevelopmentTools.Editor.AttributeDrawers {
             GUILayout.Space(Spacing);
 
             EditorHelper.DrawDropZone<T>(dropZoneRect, draggedObjects => {
-                Object targetObject = (Object) Property.Tree.WeakTargets[0];
-                Undo.RecordObject(targetObject, "DropZone: Add Item");
+                // the method lives on the object declaring the field (can be a nested non-UnityObject)
+                object owner        = Property.ParentValues.Count > 0 ? Property.ParentValues[0] : null;
+                Object targetObject = Property.Tree.WeakTargets.Count > 0 ? Property.Tree.WeakTargets[0] as Object : null;
 
-                DropZoneAttribute dropZoneAttr = Attribute;
-
-                MethodInfo addMethod = Property.ParentType.GetMethod(
-                    dropZoneAttr.AddMethodName,
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-
-                if (addMethod == null) {
-                    SirenixEditorGUI.ErrorMessageBox($"Invalid add method name: {dropZoneAttr.AddMethodName}");
+                if (owner == null) {
+                    Debug.LogError("DropZone: owner object not found");
                     return;
                 }
 
-                foreach (T draggedObject in draggedObjects)
-                    addMethod.Invoke(targetObject, new object[] { draggedObject });
+                DropZoneAttribute dropZoneAttr = Attribute;
 
-                EditorUtility.SetDirty(targetObject);
+                MethodInfo addMethod = owner.GetType().GetMethod(
+                    dropZoneAttr.AddMethodName ?? string.Empty,
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, new[] { typeof(T) }, null) ?? owner.GetType().GetMethod(
+                    dropZoneAttr.AddMethodName ?? string.Empty,
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+                if (addMethod == null || addMethod.GetParameters().Length != 1) {
+                    Debug.LogError($"DropZone: invalid add method name: {dropZoneAttr.AddMethodName} (needs one parameter) on {owner.GetType().Name}");
+                    return;
+                }
+
+                if (targetObject)
+                    Undo.RecordObject(targetObject, "DropZone: Add Item");
+
+                foreach (T draggedObject in draggedObjects)
+                    try {
+                        addMethod.Invoke(owner, new object[] { draggedObject });
+                    }
+                    catch (TargetInvocationException e) {
+                        Debug.LogException(e.InnerException ?? e);
+                    }
+
+                if (targetObject)
+                    EditorUtility.SetDirty(targetObject);
+
+                Property.Tree.UpdateTree();
             });
 
             GUI.Box(dropZoneRect, "Drop items here", dropAreaStyle);

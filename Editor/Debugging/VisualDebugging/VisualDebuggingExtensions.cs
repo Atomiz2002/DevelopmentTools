@@ -21,34 +21,35 @@ namespace DevelopmentTools.Editor.Debugging.VisualDebugging {
             colors = colorType.GetProperties(BindingFlags.Public | BindingFlags.Static)
                 .Where(p => p.PropertyType == colorType)
                 .Select(p => (Color) p.GetValue(null))
+                .Where(c => c.a > 0)
                 .ToArray();
         }
 
         // use stack trace if issues with same caller member (method) name from different classes. most probable in behaviours
         public static void QueueDraw(Action draw, int index = 0, [CallerMemberName] string member = null, [CallerLineNumber] int line = 0) =>
-            VisualDebugger.drawRequests[Caller(member, line, index)] = draw;
+            VisualDebugger.Queue(Caller(member, line, index), draw);
 
         public static Vector2 Draw(this Vector3 v3, Vector2 offset, int thickness = 1, Color color = default, int index = 0, [CallerMemberName] string member = null, [CallerLineNumber] int line = 0) =>
             v3.V2().Draw(offset, thickness, color, index, member, line);
 
-        public static Vector2Int Draw(this Vector2Int v2, Vector2 offset, int thickness = 1, Color color = default)
-            =>
-                ((Vector2) v2).Draw(offset, thickness, color).Int();
+        public static Vector2Int Draw(this Vector2Int v2, Vector2 offset, int thickness = 1, Color color = default, int index = 0, [CallerMemberName] string member = null, [CallerLineNumber] int line = 0) {
+            ((Vector2) v2).Draw(offset, thickness, color, index, member, line);
+            return v2;
+        }
 
-        public static Vector2Int Draw(this Vector2Int v2, Vector2Int offset, int thickness = 1, Color color = default)
-            =>
-                ((Vector2) v2).Draw(offset, thickness, color).Int();
+        public static Vector2Int Draw(this Vector2Int v2, Vector2Int offset, int thickness = 1, Color color = default, int index = 0, [CallerMemberName] string member = null, [CallerLineNumber] int line = 0) {
+            ((Vector2) v2).Draw(offset, thickness, color, index, member, line);
+            return v2;
+        }
 
-        /// Colors with A &lt; 5 will be set to A = .5
+        /// <paramref name="color"/> default: a stable random color per caller (half transparent)
         public static Vector2 Draw(this Vector2 v2, Vector2 offset, int thickness = 1, Color color = default, int index = 0, [CallerMemberName] string member = null, [CallerLineNumber] int line = 0) {
-            Caller(member, line, index, out string caller);
+            string caller = Caller(member, line, index);
 
-            if (color.a < 5 && !assignedColors.TryGetValue(caller, out color)) {
-                color                  = colors.Random().A(.5f);
-                assignedColors[caller] = color;
-            }
+            if (color == default && !assignedColors.TryGetValue(caller, out color))
+                assignedColors[caller] = color = colors.Length > 0 ? colors.Random().A(.5f) : Color.white;
 
-            QueueDraw(() => {
+            VisualDebugger.Queue(caller, () => {
                 Handles.color = color;
                 Handles.DrawLine(offset, offset + v2, thickness);
             });
@@ -56,8 +57,7 @@ namespace DevelopmentTools.Editor.Debugging.VisualDebugging {
             return v2;
         }
 
-        private static string Caller(string member, int line, int index)                    => member + line + index;
-        private static string Caller(string member, int line, int index, out string caller) => caller = member + line + index;
+        private static string Caller(string member, int line, int index) => $"{member}:{line}:{index}";
 
     }
 

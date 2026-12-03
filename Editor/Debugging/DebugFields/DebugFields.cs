@@ -30,6 +30,7 @@ namespace DevelopmentTools.Editor.Debugging.DebugFields {
         protected override void OnEnable() {
             base.OnEnable();
 
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
         }
 
@@ -42,7 +43,9 @@ namespace DevelopmentTools.Editor.Debugging.DebugFields {
 
         protected override void OnImGUI() {
             base.OnImGUI();
-            Repaint();
+
+            if (EditorApplication.isPlaying) // live values only change while playing
+                Repaint();
         }
 
         [MenuItem(EngineSettings.MenuWindowPath + "Debug Fields #&d")]

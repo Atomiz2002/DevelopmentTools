@@ -11,10 +11,10 @@ using JetBrains.Annotations;
 using Sirenix.OdinInspector;
 using UnityEngine;
 using Color = System.Drawing.Color;
+using System.Linq;
 #if UNITY_EDITOR
 using UnityEditor;
 #if ENABLE_LOGS
-using System.Linq;
 #if !SIMULATE_BUILD
 using System.Threading;
 using System.Reflection;
@@ -108,10 +108,10 @@ namespace DevelopmentTools {
         private static DebugLogger i;
         public static  DebugLogger I => EditorHelper.InstanceSO(ref i, DebugLoggerDir);
 #else
-        [MenuItem(EngineSettings.MenuGroupPath + "Debug Logger (ENABLE_LOGS is off) &#e")]
+        [MenuItem(EngineSettings.MenuWindowPath + "Debug Logger (ENABLE_LOGS is off) &#e")]
         public static void ContextMenuItem() {}
 
-        [MenuItem(EngineSettings.MenuGroupPath + "Debug Logger (ENABLE_LOGS is off) &#e", true)]
+        [MenuItem(EngineSettings.MenuWindowPath + "Debug Logger (ENABLE_LOGS is off) &#e", true)]
         public static bool DisabledContextMenuItem() => false;
 #endif
 #endif
@@ -124,6 +124,9 @@ namespace DevelopmentTools {
 #if ENABLE_LOGS
 #if UNITY_EDITOR && !SIMULATE_BUILD
             try {
+                if (key == null)
+                    return;
+
                 if (info != null)
                     I.pinnedInfo[key] = $"{key.Colored(Color.Red)} {info.JoinSmart().Flatten().SafeString()}".Bold();
                 else
@@ -167,7 +170,7 @@ namespace DevelopmentTools {
             try {
                 key.Value = Guid.NewGuid();
 
-                Color entryColor = I.debugEntries.TryGetValue(group, out List<DebugEntry> entry)
+                Color entryColor = I.debugEntries.TryGetValue(group, out List<DebugEntry> entry) && entry is { Count: > 0 } && entry[0] != null
                     ? entry[0].color.ToCsColor()
                     : colors[I.debugEntries.Keys.Count % colors.Count];
 
@@ -189,7 +192,7 @@ namespace DevelopmentTools {
                 if (textures == null || textures.Length == 0)
                     return;
 
-                I.GetEntryByKeyGUID(specificGroup).AddIcons(textures);
+                I.GetEntryByKeyGUID(specificGroup)?.AddIcons(textures);
             }
             catch (Exception e) {
                 $"Failed to add textures to ({key.Value}) entry: {textures.n()?.Join(t => t.name)}.\n\n{e}".LogException();
@@ -209,7 +212,7 @@ namespace DevelopmentTools {
                 if (details.IsNullOrWhiteSpace())
                     return;
 
-                I.GetEntryByKeyGUID(specificGroup).AddDetails(details);
+                I.GetEntryByKeyGUID(specificGroup)?.AddDetails(details);
             }
             catch (Exception e) {
                 LogException("Failed to AddDetails", specificGroup, e, details);
@@ -224,7 +227,7 @@ namespace DevelopmentTools {
 #if ENABLE_LOGS
 #if UNITY_EDITOR && !SIMULATE_BUILD
             try {
-                I.GetEntryByKeyGUID(specificGroup).SetReturn(returnValue);
+                I.GetEntryByKeyGUID(specificGroup)?.SetReturn(returnValue);
             }
             catch (Exception e) {
                 LogException("Failed to set LogReturn", specificGroup, e);
@@ -265,7 +268,7 @@ namespace DevelopmentTools {
         private DebugEntry GetEntryByKeyGUID([CanBeNull] string specificGroup) =>
             specificGroup.IsNullOrEmpty()
                 ? debugEntries.Keys.Select(g => debugEntries[g].FirstOrDefault(e => e.guid == key.Value)).FirstOrDefault(e => e != null)
-                : debugEntries[specificGroup].FirstOrDefault(e => e.guid == key.Value);
+                : debugEntries.TryGetValue(specificGroup, out List<DebugEntry> entries) ? entries.FirstOrDefault(e => e.guid == key.Value) : null;
 
         public void AddEntry(string group, DebugEntry newEntry) {
             if (!debugEntries.ContainsKey(group))
@@ -329,7 +332,7 @@ namespace DevelopmentTools {
             }
 
             // 3. Lambdas (inside DisplayClasses or tagged with b__)
-            if (methodName.Contains("b__") || declaringType.Name.Contains("DisplayClass")) {
+            if (methodName.Contains("b__") || declaringType?.Name.Contains("DisplayClass") == true) {
                 string cleanMethod = methodName.StartsWith("<") ? ExtractBetweenBrackets(methodName) : methodName;
                 return (className, cleanMethod, "lambda");
             }

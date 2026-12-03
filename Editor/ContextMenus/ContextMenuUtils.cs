@@ -72,7 +72,9 @@ namespace DevelopmentTools.Editor.ContextMenus {
                 return;
             }
 
-            EditorUtility.DisplayCustomMenu(new(Event.current.mousePosition, Vector2.zero),
+            Vector2 mouse = Event.current != null ? Event.current.mousePosition : Vector2.zero; // no GUI event when invoked by shortcut
+
+            EditorUtility.DisplayCustomMenu(new(mouse, Vector2.zero),
                 new[] {
                     new GUIContent("Open First Link"),
                     new GUIContent("Re-Log Linked")
@@ -92,12 +94,12 @@ namespace DevelopmentTools.Editor.ContextMenus {
             void openFirstLink() {
                 EditorApplication.ExecuteMenuItem("Edit/Copy");
 
-                try {
-                    CleanUpStackTraces().Unformatted().ExtractFilesPaths().First().Value.OpenAsset();
-                }
-                catch (Exception) {
+                System.Text.RegularExpressions.Match match = CleanUpStackTraces().Unformatted().ExtractFilesPaths().Cast<System.Text.RegularExpressions.Match>().FirstOrDefault();
+
+                if (match == null)
                     "No paths in selected log".LOG();
-                }
+                else
+                    match.Value.OpenAsset();
             }
 
             [MenuItem(MenuGroupPath + "Re-Log Linked &2")]
@@ -126,8 +128,8 @@ namespace DevelopmentTools.Editor.ContextMenus {
         public static void ClearConsole() {
             Assembly   assembly = Assembly.GetAssembly(typeof(UnityEditor.Editor));
             Type       type     = assembly.GetType("UnityEditor.LogEntries");
-            MethodInfo method   = type.GetMethod("Clear");
-            method.SafeInvoke(new(), null);
+            MethodInfo method   = type?.GetMethod("Clear", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            method.SafeInvoke(null, null);
         }
 
         [MenuItem("Assets/Development Tools/Set Texture PPU")]
@@ -139,7 +141,9 @@ namespace DevelopmentTools.Editor.ContextMenus {
                 return;
             }
 
-            GenericDialogEditorWindow.Show("Set Texture PPU", new("Pixels Per Unit", selectedTexturesGUIDs[0].GUIDToPath().LoadAssetImporter<TextureImporter>()!.spritePixelsPerUnit), ppu => {
+            float currentPPU = selectedTexturesGUIDs.Select(g => g.GUIDToPath().LoadAssetImporter<TextureImporter>()).FirstOrDefault(i => i)?.spritePixelsPerUnit ?? 100;
+
+            GenericDialogEditorWindow.Show("Set Texture PPU", new("Pixels Per Unit", currentPPU, v => v is float f && f > 0, _ => "PPU must be > 0"), ppu => {
                 AssetDatabaseHelper.BulkEditGUIDs(selectedTexturesGUIDs,
                     guid => {
                         if (!guid.GUIDToPath().TryLoadAssetImporter(out TextureImporter importer))

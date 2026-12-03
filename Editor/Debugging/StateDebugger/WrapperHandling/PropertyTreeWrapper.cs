@@ -16,7 +16,20 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger.WrapperHandling {
         [SerializeReference]
         public object obj;
 
-        public PropertyTreeWrapper(T t) => obj = t.CloneJson();
+        /// Snapshot: plain data is deep-cloned, Unity objects are kept by reference (json-cloning them breaks)
+        public PropertyTreeWrapper(T t) {
+            if (t == null || t is UnityEngine.Object) {
+                obj = t;
+                return;
+            }
+
+            try {
+                obj = t.CloneJson();
+            }
+            catch (Exception) {
+                obj = t; // not json-serializable: live reference instead of a snapshot
+            }
+        }
 
     }
 

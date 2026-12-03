@@ -5,9 +5,11 @@ using JetBrains.Annotations;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
+#endif
 
 namespace DevelopmentTools.Settings {
 
+    /// Consts are available in builds too (used by [Conditional] attributes in runtime code).
     public static class EngineSettings {
 
         /// <remarks>shortcuts: Ctrl <c>%</c>/<c>^</c>, Shift <c>#</c>, Alt <c>&amp;</c>, Key <c>_x</c> (_ if no modifiers)</remarks>
@@ -29,11 +31,17 @@ namespace DevelopmentTools.Settings {
 
         [CanBeNull]
         public static EditorWindow TryFocusWindow(string name) {
-            if (Selection.activeObject.n()?.name == name)
-                return EditorWindow.GetWindow(Type.GetType("UnityEditor.InspectorWindow,UnityEditor"));
+            if (string.IsNullOrEmpty(name))
+                return null;
+
+            if (Selection.activeObject.n()?.name == name) {
+                Type inspector = Type.GetType("UnityEditor.InspectorWindow,UnityEditor");
+                if (inspector != null)
+                    return EditorWindow.GetWindow(inspector);
+            }
 
             foreach (EditorWindow window in Resources.FindObjectsOfTypeAll<EditorWindow>())
-                if (window.titleContent.text == name) {
+                if (window && window.titleContent.text == name) {
                     window.Focus();
                     return window;
                 }
@@ -45,4 +53,3 @@ namespace DevelopmentTools.Settings {
     }
 
 }
-#endif

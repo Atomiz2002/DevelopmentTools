@@ -6,6 +6,7 @@ using DevelopmentTools.Editor.Debugging.DebugFields;
 using Sirenix.Utilities.Editor;
 using UnityEditor;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace DevelopmentTools.Editor.ContextMenus {
 
@@ -31,15 +32,17 @@ namespace DevelopmentTools.Editor.ContextMenus {
                 if (!ConstantRepaint)
                     return;
 
-                if (inspector == null) {
-                    Type inspectorType = Type.GetType("UnityEditor.InspectorWindow, UnityEditor.dll");
+                if (!inspector) {
+                    Type inspectorType = Type.GetType("UnityEditor.InspectorWindow, UnityEditor");
 
                     if (inspectorType == null)
                         return;
 
-                    inspector = EditorWindow.GetWindow(inspectorType, false, null, false);
+                    // existing inspector only (GetWindow would open a new one)
+                    Object[] inspectors = Resources.FindObjectsOfTypeAll(inspectorType);
+                    inspector = inspectors.Length > 0 ? inspectors[0] as EditorWindow : null;
 
-                    if (inspector == null)
+                    if (!inspector)
                         return;
                 }
 
@@ -47,7 +50,7 @@ namespace DevelopmentTools.Editor.ContextMenus {
             };
 
             UnityEditor.Editor.finishedDefaultHeaderGUI += editor => {
-                if (editor.target == null)
+                if (!editor || editor.target == null)
                     return;
 
                 bool repaint    = ConstantRepaint;
@@ -74,17 +77,17 @@ namespace DevelopmentTools.Editor.ContextMenus {
         }
 
         private static void OnContextMenu(GenericMenu menu, SerializedProperty prop) {
-            if (prop.isArray)
+            if (prop == null || prop.isArray || prop.propertyType != SerializedPropertyType.ObjectReference)
                 return;
 
-            switch (prop.boxedValue) {
+            switch (prop.objectReferenceValue) { // boxedValue throws for some property types
                 case Sprite sprite:   menu.AddItem(new("- Preview Sprite -"), false, () => PreviewTexture2DWindow.Create(sprite.ToTexture2D())); break;
                 case Texture texture: menu.AddItem(new("- Preview Texture -"), false, () => PreviewTexture2DWindow.Create(texture)); break;
             }
         }
 
         private static Texture2D LoadImage(byte[] data) {
-            Texture2D icon = new(16, 16);
+            Texture2D icon = new(16, 16) { hideFlags = HideFlags.HideAndDontSave };
             icon.LoadImage(data);
             return icon;
         }

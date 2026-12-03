@@ -33,7 +33,10 @@ namespace DevelopmentTools.Editor.ContextMenus {
                     foreach (Texture2D texture in t) {
                         SpriteDataProviderFactories factory = new();
                         factory.Init();
-                        ISpriteEditorDataProvider dataProvider = factory.GetSpriteEditorDataProviderFromObject(texture);
+                        ISpriteEditorDataProvider dataProvider = factory.GetSpriteEditorDataProviderFromObject(texture.LoadAssetImporter<TextureImporter>());
+                        if (dataProvider == null)
+                            continue;
+
                         dataProvider.InitSpriteEditorDataProvider();
 
                         SpriteRect[] sprites = dataProvider.GetSpriteRects();
@@ -41,15 +44,15 @@ namespace DevelopmentTools.Editor.ContextMenus {
                         foreach (SpriteRect sprite in sprites) {
                             sprite.alignment = SpriteAlignment.Custom;
                             sprite.pivot = new(
-                                x < 1f ? x : x / sprite.rect.width,
-                                y < 1f ? y : y / sprite.rect.height);
+                                x <= 1f ? x : x / sprite.rect.width,
+                                y <= 1f ? y : y / sprite.rect.height); // <= 1: normalized, otherwise pixels
                         }
 
                         dataProvider.SetSpriteRects(sprites);
                         dataProvider.Apply();
 
-                        AssetImporter importer = (AssetImporter) dataProvider.targetObject;
-                        importer.SaveAndReimport();
+                        if (dataProvider.targetObject is AssetImporter importer)
+                            importer.SaveAndReimport();
                     }
                 }, SelectionMode.DeepAssets);
             });
@@ -60,7 +63,7 @@ namespace DevelopmentTools.Editor.ContextMenus {
             const string slicesLabel      = "Slices";
             // const string fromBiggestLabel = "From Biggest";
 
-            GenericDialogEditorWindow.Show("Set Pivots", new() {
+            GenericDialogEditorWindow.Show("Slice by Count", new() {
                 new(slicesLabel, Vector2Int.one, v2i => ((Vector2Int) v2i).x >= 1 && ((Vector2Int) v2i).y >= 1, _ => "Slices count must be greater than 0 on both axes")/*, new(fromBiggestLabel, false, "true = ", Selection.objects.OfType<Texture2D>().Count(o => o.Is<Texture2D>()) > 1)*/
             }, dict => {
                 Vector2Int slices = (Vector2Int) dict[slicesLabel];
@@ -110,19 +113,22 @@ namespace DevelopmentTools.Editor.ContextMenus {
             if (!importer)
                 return;
 
+            Undo.RegisterImporterUndo(importer.assetPath, $"Auto Slice {texture.name}");
+
             importer.spriteImportMode = SpriteImportMode.Multiple;
 
-            ISpriteEditorDataProvider dataProvider = new SpriteDataProviderFactories().GetSpriteEditorDataProviderFromObject(importer);
+            SpriteDataProviderFactories factory = new();
+            factory.Init();
+
+            ISpriteEditorDataProvider dataProvider = factory.GetSpriteEditorDataProviderFromObject(importer);
             if (dataProvider == null)
                 return;
-
-            Undo.RegisterImporterUndo(importer.assetPath, $"Auto Slice {texture.name}");
 
             dataProvider.InitSpriteEditorDataProvider();
             dataProvider.SetSpriteRects(referenceSlices);
             dataProvider.Apply();
 
-            AssetDatabase.ForceReserializeAssets(importer.assetPath.Array());
+            importer.SaveAndReimport();
         }
 
         private static SpriteRect[] CreateTilesetSlices(Texture2D texture) {
@@ -133,29 +139,48 @@ namespace DevelopmentTools.Editor.ContextMenus {
             for (int y = texture.height / tilesetTileSize - 1; y >= 0; y--)
             for (int x = 0; x < texture.width / tilesetTileSize; x++)
                 newRects.Add(new() {
-                    name = $"{i++}",
+                    name = $"{texture.name}_{i++}",
                     rect = new(x * tilesetTileSize, y * tilesetTileSize, tilesetTileSize, tilesetTileSize)
                 });
 
             return newRects.ToArray();
         }
 
-        private static SpriteRect[] CreateLeftToRightBottomToTopSlices(Texture2D texture, int sliceCount) =>
-            CreateLeftToRightBottomToTopSlices(texture, new Vector2Int(maxSpritesPerRow, sliceCount));
+        /// <paramref name="sliceCount"/> frames, max <see cref="maxSpritesPerRow"/> per row, reading order (top-left first)
+        private static SpriteRect[] CreateLeftToRightBottomToTopSlices(Texture2D texture, int sliceCount) {
+            if (sliceCount < 1)
+                return null;
 
-        private static SpriteRect[] CreateLeftToRightBottomToTopSlices(Texture2D texture, Vector2Int slices) {
-            List<SpriteRect> newRects = new();
+            int columns = Mathf.Min(sliceCount, maxSpritesPerRow);
+            int rows    = Mathf.CeilToInt(sliceCount / (float) columns);
+
+            return CreateGridSlices(texture, new(columns, rows), sliceCount);
+        }
+
+        private static SpriteRect[] CreateLeftToRightBottomToTopSlices(Texture2D texture, Vector2Int slices) =>
+            CreateGridSlices(texture, slices, slices.x * slices.y);
+
+        private static SpriteRect[] CreateGridSlices(Texture2D texture, Vector2Int slices, int count) {
+            if (!texture || slices.x < 1 || slices.y < 1)
+                return null;
 
             int w = texture.width / slices.x;
             int h = texture.height / slices.y;
 
-            for (int x = 0; x < slices.x; x++)
-            for (int y = 0; y < slices.y; y++) {
-                newRects.Add(new() {
-                    name = $"{x}{y}",
-                    rect = new(x * w, y * h, w, h)
-                });
+            if (w < 1 || h < 1) {
+                Debug.LogError($"{texture.name}: too many slices for {texture.width}x{texture.height}");
+                return null;
             }
+
+            List<SpriteRect> newRects = new();
+            int              i        = 0;
+
+            for (int row = 0; row < slices.y && i < count; row++)
+            for (int column = 0; column < slices.x && i < count; column++)
+                newRects.Add(new() {
+                    name = $"{texture.name}_{i++}", // unique (x,y concatenation collided: 1,11 vs 11,1)
+                    rect = new(column * w, texture.height - (row + 1) * h, w, h)
+                });
 
             return newRects.ToArray();
         }

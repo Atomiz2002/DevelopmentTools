@@ -20,10 +20,10 @@ namespace DevelopmentTools.Editor {
             string path        = AssetDatabase.GetAssetPath(current);
             bool   blacklisted = AssetDatabase.IsValidFolder(path) || current.Is<SceneAsset>();
 
-            ActiveEditorTracker.sharedTracker.isLocked = blacklisted;
-            ActiveEditorTracker.sharedTracker.isLocked = true;
+            if (ActiveEditorTracker.sharedTracker.isLocked != blacklisted)
+                ActiveEditorTracker.sharedTracker.isLocked = blacklisted;
         }
 
     }
 
-}
+}

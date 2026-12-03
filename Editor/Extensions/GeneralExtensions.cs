@@ -11,9 +11,9 @@ namespace DevelopmentTools.Editor.Extensions {
 
         public static string Readable(this StackFrame frame) =>
 #if DEVELOPMENT_TOOLS_EDITOR_ODIN_INSPECTOR
-            $"{frame.GetMethod().DeclaringType!.GetNiceName()}:{frame.GetMethod().Name}():{frame.GetFileLineNumber()}";
+            $"{frame?.GetMethod()?.DeclaringType?.GetNiceName() ?? "?"}:{frame?.GetMethod()?.Name ?? "?"}():{frame?.GetFileLineNumber() ?? 0}";
 #else
-            $"{frame.GetMethod().DeclaringType!.Name}:{frame.GetMethod().Name}():{frame.GetFileLineNumber()}";
+            $"{frame?.GetMethod()?.DeclaringType?.Name ?? "?"}:{frame?.GetMethod()?.Name ?? "?"}():{frame?.GetFileLineNumber() ?? 0}";
 #endif
 
         public static NamedBuildTarget ToNamed(this BuildTargetGroup buildTargetGroup) => NamedBuildTarget.FromBuildTargetGroup(buildTargetGroup);

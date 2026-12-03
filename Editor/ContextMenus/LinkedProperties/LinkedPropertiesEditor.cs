@@ -6,6 +6,7 @@ using Sirenix.OdinInspector.Editor;
 namespace DevelopmentTools.Editor.ContextMenus {
 
 #if DEVELOPMENT_TOOLS_EDITOR_ODIN_INSPECTOR
+    [CustomEditor(typeof(LinkedPropertiesSO))]
     public class LinkedPropertiesEditor : OdinEditor {
 
 #else

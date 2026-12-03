@@ -19,32 +19,39 @@ namespace DevelopmentTools.Editor {
 
     public static class EditorHelper {
 
-        public static void AddSymbol(string symbol) {
-            NamedBuildTarget buildTarget    = EditorUserBuildSettings.selectedBuildTargetGroup.ToNamed();
-            string           currentDefines = PlayerSettings.GetScriptingDefineSymbols(buildTarget);
-            List<string>     defines        = new(currentDefines.Split(';'));
+        public static void AddSymbol(string symbol) => SetSymbols(new[] { symbol }, null);
 
-            if (!defines.Contains(symbol))
-                defines.Add(symbol);
+        public static void RemoveSymbol(string symbol) => SetSymbols(null, new[] { symbol });
 
-            PlayerSettings.SetScriptingDefineSymbols(buildTarget, string.Join(";", defines.ToArray()));
-        }
+        /// Adds/removes several symbols with a single (recompiling) write. Writes only if something changed.
+        public static bool SetSymbols([CanBeNull] IEnumerable<string> add, [CanBeNull] IEnumerable<string> remove) {
+            NamedBuildTarget buildTarget = EditorUserBuildSettings.selectedBuildTargetGroup.ToNamed();
+            string           current     = PlayerSettings.GetScriptingDefineSymbols(buildTarget) ?? string.Empty;
 
-        public static void RemoveSymbol(string symbol) {
-            NamedBuildTarget buildTarget    = EditorUserBuildSettings.selectedBuildTargetGroup.ToNamed();
-            string           currentDefines = PlayerSettings.GetScriptingDefineSymbols(buildTarget);
-            List<string>     defines        = new(currentDefines.Split(';'));
+            List<string> defines = current.Split(';').Select(d => d.Trim()).Where(d => d.Length > 0).Distinct().ToList();
 
-            if (defines.Contains(symbol))
-                defines.Remove(symbol);
+            if (remove != null)
+                foreach (string symbol in remove)
+                    if (!string.IsNullOrWhiteSpace(symbol))
+                        defines.Remove(symbol.Trim());
 
-            PlayerSettings.SetScriptingDefineSymbols(buildTarget, string.Join(";", defines.ToArray()));
+            if (add != null)
+                foreach (string symbol in add)
+                    if (!string.IsNullOrWhiteSpace(symbol) && !defines.Contains(symbol.Trim()))
+                        defines.Add(symbol.Trim());
+
+            string updated = string.Join(";", defines);
+            if (updated == current)
+                return false;
+
+            PlayerSettings.SetScriptingDefineSymbols(buildTarget, updated);
+            return true;
         }
 
         public static string[] GetDefineSymbols() {
             NamedBuildTarget targetGroup = EditorUserBuildSettings.selectedBuildTargetGroup.ToNamed();
             PlayerSettings.GetScriptingDefineSymbols(targetGroup, out string[] symbols);
-            return symbols;
+            return symbols ?? Array.Empty<string>();
         }
 
         public static bool IsSymbolDefined(string symbol) => GetDefineSymbols().Contains(symbol);
@@ -68,7 +75,7 @@ namespace DevelopmentTools.Editor {
 
             DragAndDrop.visualMode = DragAndDropVisualMode.Link;
 
-            if (evt.type == EventType.DragPerform && DragAndDrop.objectReferences.All(x => x.Is<T>())) {
+            if (evt.type == EventType.DragPerform && DragAndDrop.objectReferences is { Length: > 0 } refs && refs.All(x => x && x.Is<T>())) {
                 DragAndDrop.AcceptDrag();
                 onAcceptDrag.InvokeSafe(DragAndDrop.objectReferences.Cast<T>().ToArray());
             }
@@ -155,15 +162,18 @@ namespace DevelopmentTools.Editor {
             MonoScript monoScript;
 
             switch (obj) {
-                case MonoBehaviour mb:    monoScript = MonoScript.FromMonoBehaviour(mb); break;
-                case ScriptableObject so: monoScript = MonoScript.FromScriptableObject(so); break;
-                default:                  return false;
+                case MonoBehaviour mb when mb:    monoScript = MonoScript.FromMonoBehaviour(mb); break;
+                case ScriptableObject so when so: monoScript = MonoScript.FromScriptableObject(so); break;
+                default:                          return false;
             }
 
-            string targetMatchPattern = @$"{target ?? monoScript.name}(?!\w)";
+            if (!monoScript)
+                return false;
 
-            string[] lines      = monoScript.text.Split('\n');
-            int      targetLine = lines.IndexOf(lines.First(line => Regex.IsMatch(line, targetMatchPattern))) + 1;
+            string targetMatchPattern = @$"\b{Regex.Escape(target ?? monoScript.name)}(?!\w)";
+
+            string[] lines      = (monoScript.text ?? string.Empty).Split('\n');
+            int      targetLine = Math.Max(1, Array.FindIndex(lines, line => Regex.IsMatch(line, targetMatchPattern)) + 1);
 
             open = () => AssetDatabase.OpenAsset(monoScript, targetLine);
             return true;
@@ -199,16 +209,17 @@ namespace DevelopmentTools.Editor {
 
         #region Get/Set Icon
 
-        private static readonly Dictionary<GlobalObjectId, (IHaveIconPreview icon, long timestamp)> cachedIcons = new();
+        // keyed by instance id: GetGlobalObjectIdSlow on every repaint is very expensive
+        private static readonly Dictionary<int, (IHaveIconPreview icon, long timestamp)> cachedIcons = new();
 
         public static void SetIcon(this Object obj, [CanBeNull] IHaveIconPreview icon, bool acceptNull = false) {
             if (!obj)
                 return;
 
             if (icon != null && icon.Icon)
-                cachedIcons[obj.GlobalId()] = (icon, DateTime.Now.Ticks);
+                cachedIcons[obj.GetInstanceID()] = (icon, DateTime.Now.Ticks);
             else if (acceptNull)
-                cachedIcons[obj.GlobalId()] = (null, DateTime.Now.Ticks);
+                cachedIcons[obj.GetInstanceID()] = (null, DateTime.Now.Ticks);
         }
 
         [CanBeNull]
@@ -216,10 +227,10 @@ namespace DevelopmentTools.Editor {
             if (!obj)
                 return null;
 
-            GlobalObjectId id = obj.GlobalId();
+            int id = obj.GetInstanceID();
 
             if (cachedIcons.TryGetValue(id, out (IHaveIconPreview icon, long timestamp) c)) {
-                if (c.icon != null)
+                if (c.icon != null && c.icon.Icon)
                     return c.icon;
 
                 if (DateTime.Now.Ticks - c.timestamp > TimeSpan.FromSeconds(5).Ticks)
@@ -247,7 +258,7 @@ namespace DevelopmentTools.Editor {
         }
 
         public static void DrawIcon(this IHaveIconPreview icon, Rect rect, ScaleMode scaleMode, bool selectedBackground = false, bool activeSelection = false) {
-            if (icon == null)
+            if (icon == null || !icon.Icon)
                 return;
 
             rect.DrawColoredTexture(BackgroundColor(selectedBackground, activeSelection));
@@ -271,8 +282,16 @@ namespace DevelopmentTools.Editor {
 
         public static void FocusConsole() => EditorApplication.ExecuteMenuItem("Window/General/Console");
 
-        public static void NotifyGameView(string notification, float duration = 1) =>
-            EditorWindow.GetWindow(typeof(EditorWindow).Assembly.GetType("UnityEditor.PlayModeView")).ShowNotification(new(notification), duration);
+        public static void NotifyGameView(string notification, float duration = 1) {
+            Type gameView = typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView");
+            if (gameView == null)
+                return;
+
+            // only notify an open game view (GetWindow would open/dock a new one)
+            Object[] views = Resources.FindObjectsOfTypeAll(gameView);
+            if (views.Length > 0 && views[0] is EditorWindow window)
+                window.ShowNotification(new(notification), duration);
+        }
 
         public class SimpleInputDialogWindow : EditorWindow {
 
@@ -286,8 +305,10 @@ namespace DevelopmentTools.Editor {
             private bool                 errored;
 
             public static void ShowWindow(string label, Action<string> action, string ok = "Ok", string cancel = null, Func<string, bool> validation = null, Func<string, string> error = null) {
-                SimpleInputDialogWindow window = GetWindow<SimpleInputDialogWindow>();
-                window.cancel     = label;
+                SimpleInputDialogWindow window = GetWindow<SimpleInputDialogWindow>(true, label ?? "Input", true);
+                window.label      = label;
+                window.input      = string.Empty;
+                window.errored    = false;
                 window.action     = action ?? (_ => "Aren't we forgetting something?".LOG());
                 window.ok         = ok ?? "Ok";
                 window.cancel     = cancel;
@@ -295,7 +316,7 @@ namespace DevelopmentTools.Editor {
                 window.error      = error ?? (_ => "Invalid input");
                 Rect rect = window.position;
                 window.position = new(rect.x, rect.y, rect.width, EditorGUIUtility.singleLineHeight * 2 + EditorGUIUtility.standardVerticalSpacing);
-                window.name     = label;
+                window.titleContent = new(label ?? "Input");
             }
 
             private void OnGUI() {
@@ -307,7 +328,7 @@ namespace DevelopmentTools.Editor {
                     GUILayout.BeginHorizontal();
 
                 if (GUILayout.Button(ok)) {
-                    if (!validation.InvokeSafe(input)) {
+                    if (validation != null && !validation.InvokeSafe(input)) {
                         errored = true;
                     }
                     else {
@@ -317,7 +338,7 @@ namespace DevelopmentTools.Editor {
                 }
 
                 if (errored) {
-                    EditorGUILayout.HelpBox(error.InvokeSafe(input), MessageType.Error);
+                    EditorGUILayout.HelpBox(error?.InvokeSafe(input) ?? "Invalid input", MessageType.Error);
                     Rect rect = position;
                     position = new(rect.x, rect.y, rect.width, EditorGUIUtility.singleLineHeight * 2 + EditorGUIUtility.standardVerticalSpacing + GUILayoutUtility.GetLastRect().height);
                 }

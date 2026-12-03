@@ -22,20 +22,33 @@ namespace DevelopmentTools.Editor.Toolbar_Injections {
         public static readonly List<(Action drawGUI, float width, float order)> leftOfPlayGUI  = new();
         public static readonly List<(Action drawGUI, float width, float order)> rightOfPlayGUI = new();
 
-        static ToolbarGUIInjector() => EditorApplication.update += DrawInjectedGUIs;
+        private const string Marker = "CustomToolbarGUI";
 
+        private static readonly Type ToolbarType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.Toolbar");
+        private static readonly FieldInfo RootField = ToolbarType?.GetField("m_Root", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        private static double nextCheck;
+
+        static ToolbarGUIInjector() {
+            if (ToolbarType == null || RootField == null)
+                return; // toolbar internals changed (newer Unity): nothing to inject into
+
+            EditorApplication.update -= DrawInjectedGUIs;
+            EditorApplication.update += DrawInjectedGUIs;
+        }
+
+        /// Checks periodically (cheap) and re-injects when the toolbar gets recreated (layout change, maximize, ...).
         private static void DrawInjectedGUIs() {
-            Object[] toolbars = Resources.FindObjectsOfTypeAll(typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.Toolbar"));
-            if (toolbars.Length == 0)
+            if (EditorApplication.timeSinceStartup < nextCheck)
                 return;
 
-            Object    toolbar   = toolbars[0];
-            FieldInfo rootField = toolbar.GetType().GetField("m_Root", BindingFlags.NonPublic | BindingFlags.Instance);
-            if (rootField == null)
+            nextCheck = EditorApplication.timeSinceStartup + 1;
+
+            Object[] toolbars = Resources.FindObjectsOfTypeAll(ToolbarType);
+            if (toolbars.Length == 0 || RootField.GetValue(toolbars[0]) is not VisualElement root || root.Q(Marker) != null)
                 return;
 
-            if (rootField.GetValue(toolbar) is not VisualElement root || root.Q("CustomToolbarGUI") != null)
-                return;
+            root.Add(new VisualElement { name = Marker, style = { display = DisplayStyle.None } });
 
             foreach ((Action drawGUI, float width, _) in rightGUI.OrderByDescending(e => e.order))
                 root.Q("ToolbarZoneRightAlign")?.Add(new IMGUIContainer(drawGUI) { style = { width = width } });
@@ -44,22 +57,24 @@ namespace DevelopmentTools.Editor.Toolbar_Injections {
                 root.Q("ToolbarZoneLeftAlign")?.Add(new IMGUIContainer(drawGUI) { style = { width = width } });
 
             VisualElement playButtons = root.Q("ToolbarZonePlayMode");
+            if (playButtons == null)
+                return;
 
-            foreach ((Action drawGUI, float width, _) in leftOfPlayGUI.OrderByDescending(e => e.order)) {
-                float totalWidth = leftOfPlayGUI.Sum(e => e.width);
+            float leftWidth  = leftOfPlayGUI.Sum(e => e.width);
+            float rightWidth = rightOfPlayGUI.Sum(e => e.width);
 
+            foreach ((Action drawGUI, float width, _) in leftOfPlayGUI.OrderByDescending(e => e.order))
                 playButtons.Insert(0, new IMGUIContainer(drawGUI) { style = { width = width } });
-                playButtons.style.marginLeft = -totalWidth;
-            }
 
-            foreach ((Action drawGUI, float width, _) in rightOfPlayGUI.OrderByDescending(e => e.order)) { // offsetting by margins (below) is untested standalone & untested with left elements (how would the margins behave)
-                float totalWidth = rightOfPlayGUI.Sum(e => e.width);
-
+            foreach ((Action drawGUI, float width, _) in rightOfPlayGUI.OrderByDescending(e => e.order))
                 playButtons.Add(new IMGUIContainer(drawGUI) { style = { width = width } });
-                playButtons.style.marginRight = totalWidth;
-            }
 
-            EditorApplication.update -= DrawInjectedGUIs;
+            // keep the play buttons centered
+            if (leftWidth > 0)
+                playButtons.style.marginLeft = -leftWidth;
+
+            if (rightWidth > 0)
+                playButtons.style.marginRight = rightWidth;
         }
 
         public static void AddToolbarPopupButton(ToolbarSide side, string buttonName, float buttonWidth, Action drawGUI, float popupWidth, float popupHeight = 0, float order = 0, float space = 15) =>

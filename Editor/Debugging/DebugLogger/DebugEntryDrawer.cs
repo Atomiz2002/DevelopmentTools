@@ -13,21 +13,21 @@ using UnityEngine;
 namespace DevelopmentTools.Editor.Debugging {
 
     public class DebugEntryDrawer : OdinDrawer {
-        private DebugEntry entry;
-
         private static GUIStyle        detailsTimestampStyle;
         private static GUILayoutOption width22;
 
-        protected override void Initialize() {
-            base.Initialize();
-            entry = (DebugEntry) Property.ValueEntry.WeakSmartValue;
-        }
-
         public override bool CanDrawProperty(InspectorProperty property) => typeof(DebugEntry).IsAssignableFrom(property?.ValueEntry?.TypeOfValue);
 
-        protected override void DrawPropertyLayout(GUIContent label) => Draw(entry);
+        // read every draw: the list element behind the property changes (cached entry went stale)
+        protected override void DrawPropertyLayout(GUIContent label) {
+            if (Property.ValueEntry?.WeakSmartValue is DebugEntry entry)
+                Draw(entry);
+        }
 
         public static void Draw(DebugEntry entry) {
+            if (entry == null)
+                return;
+
             detailsTimestampStyle ??= new(SirenixGUIStyles.RichTextLabel) { alignment = TextAnchor.MiddleRight };
             width22               ??= GUILayout.Width(22);
 

@@ -9,7 +9,6 @@ using DevelopmentTools.Editor.Toolbar_Injections;
 using JetBrains.Annotations;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 #if DEVELOPMENT_TOOLS_EDITOR_NEWTONSOFT_JSON
 using Newtonsoft.Json;
@@ -119,8 +118,17 @@ namespace DevelopmentTools.Editor.Settings {
 #endif
 
         public static GUID PresetGUID {
-            get => new(EditorPrefs.GetString(nameof(PresetGUID)));
-            set => EditorPrefs.SetString(nameof(PresetGUID), value.ToString());
+            get => GUID.TryParse(EditorPrefs.GetString(nameof(PresetGUID)), out GUID guid) ? guid : default;
+            set {
+                if (PresetGUID != value)
+                    EditorPrefs.SetString(nameof(PresetGUID), value.ToString());
+            }
+        }
+
+        /// EditorPrefs writes only on change (the settings GUI assigns every repaint).
+        private static void SetPref(string key, bool value) {
+            if (EditorPrefs.GetBool(key) != value)
+                EditorPrefs.SetBool(key, value);
         }
 
 #if DEVELOPMENT_TOOLS_EDITOR_ODIN_INSPECTOR
@@ -128,12 +136,12 @@ namespace DevelopmentTools.Editor.Settings {
 
             public static bool ShowOnPlay {
                 get => EditorPrefs.GetBool(nameof(ShowOnPlay));
-                set => EditorPrefs.SetBool(nameof(ShowOnPlay), value);
+                set => SetPref(nameof(ShowOnPlay), value);
             }
 
             public static bool MergeDuplicates {
                 get => EditorPrefs.GetBool(nameof(MergeDuplicates));
-                set => EditorPrefs.SetBool(nameof(MergeDuplicates), value);
+                set => SetPref(nameof(MergeDuplicates), value);
             }
 
         }
@@ -141,100 +149,108 @@ namespace DevelopmentTools.Editor.Settings {
 
         public static class OnCompile {
 
+            private const string CompiledKey = nameof(OnCompile) + ".Compiled";
+
             public static bool FocusOnCompile {
                 get => EditorPrefs.GetBool(nameof(FocusOnCompile));
-                set {
-                    EditorPrefs.SetBool(nameof(FocusOnCompile), value);
-
-                    if (value)
-                        AssemblyReloadEvents.afterAssemblyReload += DelayedFocusUnity;
-                }
+                set => SetPref(nameof(FocusOnCompile), value);
             }
 
             public static bool PlayOnCompile {
                 get => EditorPrefs.GetBool(nameof(PlayOnCompile));
-                set => EditorPrefs.SetBool(nameof(PlayOnCompile), value);
+                set => SetPref(nameof(PlayOnCompile), value);
             }
 
             public static bool FocusOnPlay {
                 get => EditorPrefs.GetBool(nameof(FocusOnPlay));
-                set => EditorPrefs.SetBool(nameof(FocusOnPlay), value);
+                set => SetPref(nameof(FocusOnPlay), value);
             }
-
-            private static IDisposable eventGameplayStateChanged;
 
             [InitializeOnLoadMethod]
             public static void Initialize() {
+                UnityEditor.Compilation.CompilationPipeline.compilationStarted -= OnCompilationStarted;
+                UnityEditor.Compilation.CompilationPipeline.compilationStarted += OnCompilationStarted;
+
+                // InitializeOnLoad also runs on editor start and on play mode domain reloads: act only after an actual script compile
+                if (!SessionState.GetBool(CompiledKey, false))
+                    return;
+
+                SessionState.SetBool(CompiledKey, false);
+                EditorApplication.delayCall += AfterCompile;
+            }
+
+            private static void OnCompilationStarted(object _) => SessionState.SetBool(CompiledKey, true);
+
+            private static void AfterCompile() {
                 if (FocusOnCompile)
-                    AssemblyReloadEvents.afterAssemblyReload += DelayedFocusUnity;
-
-                if (PlayOnCompile) {
-                    EditorApplication.isPlaying = true;
-
-                    SceneManager.sceneLoaded += OnSceneLoaded;
-                }
-            }
-
-            private static void OnSceneLoaded(Scene scene, LoadSceneMode loadSceneMode) {
-                if (FocusOnPlay && scene.buildIndex == 2) {
                     FocusUnity();
-                    SceneManager.sceneLoaded -= OnSceneLoaded;
+
+                if (!PlayOnCompile || EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorUtility.scriptCompilationFailed)
+                    return;
+
+                if (FocusOnPlay) {
+                    EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+                    EditorApplication.playModeStateChanged += OnPlayModeChanged;
                 }
+
+                EditorApplication.isPlaying = true;
             }
 
-            [DllImport("user32.dll")]   private static extern uint   GetWindowThreadProcessId(IntPtr hWnd);
+            private static void OnPlayModeChanged(PlayModeStateChange state) {
+                if (state != PlayModeStateChange.EnteredPlayMode)
+                    return;
+
+                EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+                FocusUnity();
+            }
+
+#if UNITY_EDITOR_WIN
+            [DllImport("user32.dll")]   private static extern uint   GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
             [DllImport("user32.dll")]   private static extern IntPtr GetForegroundWindow();
             [DllImport("kernel32.dll")] private static extern uint   GetCurrentThreadId();
             [DllImport("user32.dll")]   private static extern bool   AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
             [DllImport("user32.dll")]   private static extern bool   BringWindowToTop(IntPtr hWnd);
-            [DllImport("user32.dll")]   private static extern bool   ShowWindow(IntPtr hWnd, IntPtr nCmdShow);
+            [DllImport("user32.dll")]   private static extern bool   ShowWindow(IntPtr hWnd, int nCmdShow);
+            [DllImport("user32.dll")]   private static extern bool   SetForegroundWindow(IntPtr hWnd);
+#endif
 
-            private static void DelayedFocusUnity() => EditorApplication.delayCall += FocusUnity;
-
+            /// Brings this editor's main window to the front (Windows only).
             public static void FocusUnity() {
-                foreach (Process process in Process.GetProcesses()) {
-                    if (process.HasExited || process.ProcessName != "Unity")
-                        continue;
+#if UNITY_EDITOR_WIN
+                try {
+                    using Process process = Process.GetCurrentProcess();
+                    IntPtr hWnd = process.MainWindowHandle;
 
-                    IntPtr hWnd       = process.MainWindowHandle;
-                    uint   foreThread = GetWindowThreadProcessId(GetForegroundWindow());
-                    uint   appThread  = GetCurrentThreadId();
-                    IntPtr SW_SHOW    = new(5);
+                    if (hWnd == IntPtr.Zero)
+                        return;
 
-                    if (foreThread != appThread) {
+                    const int SW_SHOW    = 5;
+                    uint      foreThread = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+                    uint      appThread  = GetCurrentThreadId();
+                    bool      attach     = foreThread != 0 && foreThread != appThread;
+
+                    if (attach)
                         AttachThreadInput(foreThread, appThread, true);
-                        BringWindowToTop(hWnd);
-                        ShowWindow(hWnd, SW_SHOW);
+
+                    BringWindowToTop(hWnd);
+                    ShowWindow(hWnd, SW_SHOW);
+                    SetForegroundWindow(hWnd);
+
+                    if (attach)
                         AttachThreadInput(foreThread, appThread, false);
-                    }
-                    else {
-                        BringWindowToTop(hWnd);
-                        ShowWindow(hWnd, SW_SHOW);
-                    }
                 }
+                catch (Exception) {
+                    // focusing is best effort
+                }
+#endif
             }
 
         }
 
         [CanBeNull]
-        public static EditorWindow TryFocusWindow(string name) {
-            if (Selection.activeObject.n()?.name == name)
-                return EditorWindow.GetWindow(Type.GetType("UnityEditor.InspectorWindow,UnityEditor"));
+        public static EditorWindow TryFocusWindow(string name) => DevelopmentTools.Settings.EngineSettings.TryFocusWindow(name);
 
-            foreach (EditorWindow window in Resources.FindObjectsOfTypeAll<EditorWindow>())
-                if (window.titleContent.text == name) {
-                    window.Focus();
-                    return window;
-                }
-
-            return null;
-        }
-
-        public static void TryShowWindow(Object instance, string name = null) {
-            name ??= instance.name;
-            if (!TryFocusWindow(name))
-                EditorUtility.OpenPropertyEditor(instance);
-        }
+        public static void TryShowWindow(Object instance, string name = null) => DevelopmentTools.Settings.EngineSettings.TryShowWindow(instance, name);
 
     }
 

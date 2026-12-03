@@ -24,7 +24,10 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
         // [OdinSerialize]
         // public PropertyTree tree;
 
-        private static readonly Dictionary<PropertyTree, (float min, float max)> visibleStatesRange = new();
+        private const int MaxStates = 100;
+
+        // keyed by name: the newest tree changes on every new state
+        private static readonly Dictionary<string, (float min, float max)> visibleStatesRange = new();
 
         // private static bool RealtimeUpdate = false; // TODO + button "snapshot"
 
@@ -36,12 +39,15 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
         public static void TryShowWindow() => EngineSettings.TryShowWindow(GetWindow<StateDebuggerWindow>(), "State Debugger");
 
         public static void DebugState<T>(T t, string name) {
-            StateDebuggerWindow debugger = GetWindow<StateDebuggerWindow>();
+            StateDebuggerWindow debugger = GetWindow<StateDebuggerWindow>(false, "State Debugger", false); // don't steal focus from the game view
             name ??= (t?.ToString() ?? typeof(T).ToString()).Replace("\n", string.Empty);
 
+            debugger.fieldsStates ??= new();
             debugger.fieldsStates.TryAdd(name, new(IndexedListBehaviour.Default));
 
-            PropertyTree prevTree = debugger.fieldsStates[name][0].tree;
+            IndexedList<(PropertyTree tree, DateTime time, StackFrame frame)> states = debugger.fieldsStates[name];
+
+            PropertyTree prevTree = states.Count > 0 ? states[0].tree : null;
             PropertyTree currTree = PropertyTree.Create(new PropertyTreeWrapper<T>(t));
             currTree.AttributeProcessorLocator = new PropertyTreeWrapperAttributeProcessorLocator();
 
@@ -49,7 +55,23 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
 
             (PropertyTree tree, DateTime Now, StackFrame frame) state = (currTree, DateTime.Now, new StackTrace(2, true).GetFrame(0));
 
-            debugger.fieldsStates[name].Insert(0, state);
+            states.Insert(0, state);
+
+            while (states.Count > MaxStates) {
+                states[states.Count - 1].tree?.Dispose();
+                states.RemoveAt(states.Count - 1);
+            }
+        }
+
+        private static void SetDiff(InspectorProperty property, bool prev, bool value) {
+            PropertyTreeWrapperAttribute attribute = property?.GetAttribute<PropertyTreeWrapperAttribute>();
+            if (attribute == null)
+                return;
+
+            if (prev)
+                attribute.DiffPrev = value;
+            else
+                attribute.DiffNext = value;
         }
 
         private static void MarkDiffs(PropertyTree curr, PropertyTree prev) {
@@ -64,25 +86,25 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
                 InspectorProperty prevProp = prevProps?.ElementAtOrDefault(i);
 
                 if (currProp == null) {
-                    if (prevProp != null)
-                        prevProp.GetAttribute<PropertyTreeWrapperAttribute>().DiffNext = true;
-
+                    SetDiff(prevProp, false, true);
                     continue;
                 }
 
                 if (prevProp == null) {
-                    currProp.GetAttribute<PropertyTreeWrapperAttribute>().DiffPrev = true;
+                    SetDiff(currProp, true, true);
                     continue;
                 }
 
-                if (currProp.ValueEntry?.WeakSmartValue?.ToJson() == prevProp.ValueEntry?.WeakSmartValue?.ToJson()) {
-                    currProp.GetAttribute<PropertyTreeWrapperAttribute>().DiffPrev = false;
-                    prevProp.GetAttribute<PropertyTreeWrapperAttribute>().DiffNext = false;
-                    continue;
+                bool same;
+                try {
+                    same = currProp.ValueEntry?.WeakSmartValue?.ToJson() == prevProp.ValueEntry?.WeakSmartValue?.ToJson();
+                }
+                catch (Exception) {
+                    same = Equals(currProp.ValueEntry?.WeakSmartValue, prevProp.ValueEntry?.WeakSmartValue);
                 }
 
-                currProp.GetAttribute<PropertyTreeWrapperAttribute>().DiffPrev = true;
-                prevProp.GetAttribute<PropertyTreeWrapperAttribute>().DiffNext = true;
+                SetDiff(currProp, true, !same);
+                SetDiff(prevProp, false, !same);
             }
         }
 
@@ -96,8 +118,8 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
 
             if (GUILayout.Button("Diffs"))
                 foreach (IndexedList<(PropertyTree tree, DateTime time, StackFrame frame)> states in fieldsStates.Values) {
-                    for (int i = 0; i < states.Count; i++)
-                        MarkDiffs(states[i].tree, states[i - 1].tree);
+                    for (int i = 0; i + 1 < states.Count; i++) // [0] = newest: compare each with the older one
+                        MarkDiffs(states[i].tree, states[i + 1].tree);
                 }
 
             GUIStyle warningLabelStyle = new(GUI.skin.label) {
@@ -127,21 +149,27 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
             scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
 
             foreach ((string name, IndexedList<(PropertyTree tree, DateTime time, StackFrame frame)> fieldStates) in fieldsStates) {
-                (PropertyTree tree, DateTime time, StackFrame frame) = fieldStates.Curr;
+                if (fieldStates.Count == 0)
+                    continue;
+
+                PropertyTree tree = fieldStates[0].tree;
 
                 EditorGUILayout.BeginHorizontal();
-                visibleStatesRange.TryAdd(tree, (0, 1));
-                (float min, float max) = visibleStatesRange[tree];
+                visibleStatesRange.TryAdd(name, (0, 1));
+                (float min, float max) = visibleStatesRange[name];
                 EditorGUILayout.MinMaxSlider(ref min, ref max, 0, fieldStates.Count);
-                visibleStatesRange[tree] = (min, max);
+                visibleStatesRange[name] = (min, max);
                 EditorGUILayout.EndHorizontal();
+
+                int from  = Mathf.Clamp(Mathf.RoundToInt(min), 0, fieldStates.Count - 1);
+                int count = Mathf.Clamp(Mathf.RoundToInt(max) - from, 1, fieldStates.Count - from);
 
                 EditorGUILayout.BeginVertical();
 
                 fieldsStatesFoldouts.TryAdd(name, true);
 
                 if (fieldsStatesFoldouts[name] = EditorGUI.Foldout(EditorGUILayout.GetControlRect(true), fieldsStatesFoldouts[name], name, true, foldoutLabelStyle)) {
-                    if (tree.EnumerateTree().ElementAtOrDefault(0) == null) {
+                    if (tree == null || tree.EnumerateTree().ElementAtOrDefault(0) == null) {
                         GUIHelper.PushColor(Color.yellow);
                         SirenixEditorGUI.BeginBox();
                         GUIHelper.PopColor();
@@ -154,15 +182,19 @@ namespace DevelopmentTools.Editor.Debugging.StateDebugger {
 
                     EditorGUILayout.BeginHorizontal(new GUIStyle { fixedWidth = position.width - 20 });
 
-                    foreach ((PropertyTree t, _, _) in fieldStates.GetRange(Mathf.RoundToInt(min), Math.Max(1, Mathf.RoundToInt(max) - Mathf.RoundToInt(min)))) {
+                    for (int i = from; i < from + count; i++) {
+                        (PropertyTree t, DateTime time, StackFrame frame) = fieldStates[i];
+                        if (t == null)
+                            continue;
+
                         EditorGUILayout.BeginVertical();
                         SirenixEditorGUI.BeginBox();
 
                         Rect buttonRect = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
                         EditorGUIUtility.AddCursorRect(buttonRect, MouseCursor.Orbit);
 
-                        if (fieldStates.IsNotLast && buttonRect.Contains(Event.current.mousePosition)) {
-                            if (GUI.Button(buttonRect, $@"{time - fieldStates.Next.time:ss\.fff}", timeLabelStyle))
+                        if (i + 1 < fieldStates.Count && buttonRect.Contains(Event.current.mousePosition)) { // hover: delta to the older state
+                            if (GUI.Button(buttonRect, $@"{time - fieldStates[i + 1].time:ss\.fff}", timeLabelStyle))
                                 frame.OpenAsset();
                         }
                         else {

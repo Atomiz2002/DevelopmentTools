@@ -17,7 +17,7 @@ namespace DevelopmentTools.Editor.Extensions {
 
         /// <inheritdoc cref="FromJson"/>
         public static void FromJsonOverwrite<T>(this T objectToOverwrite, string json) {
-            if (typeof(Object).IsAssignableFrom(typeof(T)))
+            if (objectToOverwrite is Object) // runtime type: T can be object
                 JsonUtility.FromJsonOverwrite(json, objectToOverwrite);
             else
                 JsonConvert.PopulateObject(json, objectToOverwrite, SafeContractResolver.Settings);
@@ -25,7 +25,7 @@ namespace DevelopmentTools.Editor.Extensions {
 
         /// <inheritdoc cref="FromJson"/>
         public static void FromJsonOverwrite<T>(this string json, T objectToOverwrite) {
-            if (typeof(Object).IsAssignableFrom(typeof(T)))
+            if (objectToOverwrite is Object) // runtime type: T can be object
                 JsonUtility.FromJsonOverwrite(json, objectToOverwrite);
             else
                 JsonConvert.PopulateObject(json, objectToOverwrite, SafeContractResolver.Settings);
@@ -37,7 +37,7 @@ namespace DevelopmentTools.Editor.Extensions {
 
         /// <inheritdoc cref="FromJson"/>
         [Pure]
-        public static string ToJson<T>(this T obj, bool prettyPrint = false) => typeof(Object).IsAssignableFrom(typeof(T)) ? JsonUtility.ToJson(obj, prettyPrint) : JsonConvert.SerializeObject(obj, prettyPrint ? Formatting.Indented : Formatting.None, SafeContractResolver.Settings);
+        public static string ToJson<T>(this T obj, bool prettyPrint = false) => obj is Object ? JsonUtility.ToJson(obj, prettyPrint) : JsonConvert.SerializeObject(obj, prettyPrint ? Formatting.Indented : Formatting.None, SafeContractResolver.Settings);
 
         private class SafeContractResolver : DefaultContractResolver {
 

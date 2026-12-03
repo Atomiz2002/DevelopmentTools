@@ -10,8 +10,11 @@ namespace DevelopmentTools.Editor.ContextMenus {
     public class LinkedPropertyGroupDrawer : OdinValueDrawer<LinkedPropertyGroup> {
 
         protected override void Initialize() {
+            if (ValueEntry.SmartValue?.LinkedProperties == null)
+                return;
+
             foreach (LinkedProperty property in ValueEntry.SmartValue.LinkedProperties)
-                property.UpdateObjectName();
+                property?.UpdateObjectName();
         }
 
         protected override void DrawPropertyLayout(GUIContent label) {
@@ -22,9 +25,17 @@ namespace DevelopmentTools.Editor.ContextMenus {
             rect.width  /= 3;
             rect.x      += rect.width;
 
-            if (GUI.Button(rect, "▼ Push 1st to all ▼"))
-                foreach (LinkedProperty linkedProperty in ValueEntry.SmartValue.LinkedProperties)
-                    linkedProperty.SetPropertyValue(ValueEntry.SmartValue.LinkedProperties[0].GetPropertyValue());
+            LinkedPropertyGroup group = ValueEntry.SmartValue;
+
+            if (group?.LinkedProperties is not { Count: > 1 } || group.LinkedProperties[0] == null)
+                return;
+
+            if (GUI.Button(rect, "▼ Push 1st to all ▼")) {
+                object value = group.LinkedProperties[0].GetPropertyValue();
+
+                for (int i = 1; i < group.LinkedProperties.Count; i++)
+                    group.LinkedProperties[i]?.SetPropertyValue(value);
+            }
         }
 #else
     [CustomPropertyDrawer(typeof(LinkedPropertyGroup))]
@@ -38,14 +49,12 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
             EditorGUI.PropertyField(new(position.x, y, position.width, h), property.FindPropertyRelative("Name"));
             y += h + 2;
-            EditorGUI.PropertyField(new(position.x, y, position.width, h), property.FindPropertyRelative("PredominantValue"));
-            y += h + 2;
             EditorGUI.PropertyField(new(position.x, y, position.width, h), property.FindPropertyRelative("LinkedProperties"), true);
 
             EditorGUI.EndProperty();
         }
 
-        public override float GetPropertyHeight(SerializedProperty property, GUIContent label) => EditorGUI.GetPropertyHeight(property.FindPropertyRelative("LinkedProperties"), true) + 50;
+        public override float GetPropertyHeight(SerializedProperty property, GUIContent label) => EditorGUI.GetPropertyHeight(property.FindPropertyRelative("LinkedProperties"), true) + EditorGUIUtility.singleLineHeight + 4;
 
 #endif
 

@@ -37,11 +37,15 @@ namespace DevelopmentTools.Editor.AttributeDrawers {
             if (Event.current == null)
                 return;
 
-            position     = new(Event.current.mousePosition.x, Event.current.mousePosition.y, position.width, position.height);
+            Vector2 screen = GUIUtility.GUIToScreenPoint(Event.current.mousePosition); // mousePosition is window-local
+            position     = new(screen.x, screen.y, position.width, position.height);
             movedToMouse = true;
         }
 
         public void OriginalSize() {
+            if (!texture)
+                return;
+
             position = new(position.x, position.y, texture.width + OutlineThickness, texture.height + OutlineThickness);
         }
 
@@ -59,7 +63,7 @@ namespace DevelopmentTools.Editor.AttributeDrawers {
             if (mouseOverWindow.Is<PreviewTexture2DWindow>())
                 return;
 
-            if (!rect.Contains(Event.current.mousePosition))
+            if (!texture || Event.current == null || !rect.Contains(Event.current.mousePosition))
                 return;
 
             EditorGUIUtility.AddCursorRect(rect, Event.current.control ? MouseCursor.Zoom : MouseCursor.Arrow);
@@ -69,7 +73,8 @@ namespace DevelopmentTools.Editor.AttributeDrawers {
                 Event.current.Use();
             }
 
-            mouseOverWindow.Repaint(); // for realtime cursor update
+            if (Event.current.type == EventType.MouseMove)
+                mouseOverWindow.Repaint(); // for realtime cursor update
         }
 
         public void AddItemsToMenu(GenericMenu menu) {

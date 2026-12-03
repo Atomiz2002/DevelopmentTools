@@ -23,7 +23,9 @@ namespace DevelopmentTools.Editor.Toolbar_Injections {
             buttonRect.x     += 185;
             buttonRect.width =  20;
 
-            Time.timeScale = GUI.HorizontalSlider(sliderRect, Time.timeScale, 0, 3);
+            float scale = GUI.HorizontalSlider(sliderRect, Time.timeScale, 0, 3);
+            if (!Mathf.Approximately(scale, Time.timeScale)) // writing every repaint would override game code changing timeScale
+                Time.timeScale = scale;
 
             EditorGUI.BeginDisabledGroup(Mathf.Approximately(Time.timeScale, 1));
 

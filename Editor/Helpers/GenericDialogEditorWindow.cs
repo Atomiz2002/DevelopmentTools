@@ -17,12 +17,12 @@ namespace DevelopmentTools.Editor.Helpers {
         private bool                               focusedFirstControl;
 
         public static void Show(string title, FieldEntry field, Action<object> onConfirm, string info = "", string ok = "Ok", string cancel = "Cancel")
-            => Show(title, new() { field }, dict => onConfirm.InvokeSafe(dict[field.label]), info, ok, cancel);
+            => Show(title, new() { field }, dict => onConfirm.InvokeSafe(dict.TryGetValue(field?.label ?? string.Empty, out object v) ? v : null), info, ok, cancel);
 
         public static void Show(string title, List<FieldEntry> fields, Action<Dictionary<string, object>> onConfirm, string info = "", string ok = "Ok", string cancel = "Cancel") {
             GenericDialogEditorWindow window = CreateInstance<GenericDialogEditorWindow>();
             window.titleContent = new(title);
-            window.fields       = fields;
+            window.fields       = fields?.Where(f => f != null).ToList() ?? new();
             window.onConfirm    = onConfirm;
             window.info         = info;
             window.okText       = ok;
@@ -36,12 +36,15 @@ namespace DevelopmentTools.Editor.Helpers {
 
             FieldEntry[] visibleFields = fields.Where(f => f.visible).ToArray();
 
-            foreach (FieldEntry f in visibleFields) {
+            for (int i = 0; i < visibleFields.Length; i++) {
+                FieldEntry f = visibleFields[i];
+
                 if (!f.info.IsNullOrEmpty())
-                    EditorGUILayout.HelpBox(info, MessageType.Info);
+                    EditorGUILayout.HelpBox(f.info, MessageType.Info);
                 if (f.errored)
-                    EditorGUILayout.HelpBox(f.error.InvokeSafe(f.value) ?? "Invalid", MessageType.Error);
-                f.value = DrawDynamicField(f.label, f.value);
+                    EditorGUILayout.HelpBox(f.error?.InvokeSafe(f.value) ?? "Invalid", MessageType.Error);
+
+                f.value = DrawDynamicField(f, i);
             }
 
             if (GUILayout.Button(okText)) {
@@ -58,7 +61,12 @@ namespace DevelopmentTools.Editor.Helpers {
                 }
 
                 if (allValid) {
-                    onConfirm.InvokeSafe(fields.ToDictionary(f => f.label, f => f.value));
+                    // duplicate labels: last one wins (ToDictionary would throw)
+                    Dictionary<string, object> result = new();
+                    foreach (FieldEntry f in fields)
+                        result[f.label ?? string.Empty] = f.value;
+
+                    onConfirm.InvokeSafe(result);
                     Close();
                 }
             }
@@ -67,11 +75,26 @@ namespace DevelopmentTools.Editor.Helpers {
                 Close();
         }
 
-        private object DrawDynamicField(string label, object obj) {
-            if (!focusedFirstControl)
-                GUI.SetNextControlName(nameof(GenericDialogEditorWindow) + label);
+        private object DrawDynamicField(FieldEntry entry, int index) {
+            string controlName = nameof(GenericDialogEditorWindow) + index;
+            object obj         = entry.value;
+            Type   type        = obj?.GetType() ?? entry.type;
 
-            GUIContent content = new(label);
+            if (!focusedFirstControl)
+                GUI.SetNextControlName(controlName);
+
+            GUIContent content = new(entry.label);
+
+            if (obj == null) {
+                if (type != null && typeof(Object).IsAssignableFrom(type))
+                    return EditorGUILayout.ObjectField(content, null, type, true);
+
+                if (type == typeof(string))
+                    return EditorGUILayout.TextField(content, string.Empty);
+
+                EditorGUILayout.LabelField(content, new GUIContent("null (unknown type)"));
+                return null;
+            }
 
             object field = obj switch {
                 int i             => EditorGUILayout.IntField(content, i),
@@ -87,21 +110,27 @@ namespace DevelopmentTools.Editor.Helpers {
                 Bounds b          => EditorGUILayout.BoundsField(content, b),
                 AnimationCurve ac => EditorGUILayout.CurveField(content, ac),
                 Enum e            => EditorGUILayout.EnumPopup(content, e),
-                LayerMask lm      => EditorGUILayout.LayerField(content, lm),
-                Object o          => EditorGUILayout.ObjectField(content, o, obj.GetType(), true),
+                LayerMask lm      => (LayerMask) UnityEditorInternal.InternalEditorUtility.ConcatenatedLayersMaskToLayerMask(
+                    EditorGUILayout.MaskField(content, UnityEditorInternal.InternalEditorUtility.LayerMaskToConcatenatedLayersMask(lm), UnityEditorInternal.InternalEditorUtility.layers)),
+                Object o          => EditorGUILayout.ObjectField(content, o, entry.type ?? obj.GetType(), true),
                 Vector2Int v2i    => EditorGUILayout.Vector2IntField(content, v2i),
                 Vector3Int v3i    => EditorGUILayout.Vector3IntField(content, v3i),
-                _                 => throw new NotSupportedException($"Type {obj.GetType()} not supported")
+                _                 => DrawUnsupported(content, obj)
             };
 
             if (!focusedFirstControl) {
-                GUI.FocusControl(nameof(GenericDialogEditorWindow) + label);
+                GUI.FocusControl(controlName);
                 focusedFirstControl = true;
             }
 
             return field;
         }
 
+        private static object DrawUnsupported(GUIContent content, object obj) {
+            EditorGUILayout.LabelField(content, new GUIContent($"{obj} ({obj.GetType().Name} not supported)"));
+            return obj;
+        }
+
     }
 
-}
+}

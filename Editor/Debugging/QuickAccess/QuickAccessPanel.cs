@@ -21,6 +21,9 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
         private static readonly List<(GlobalObjectId id, Object o, bool pinned)> elements         = new();
         private static readonly List<GlobalObjectId>                             queuedForRemoval = new();
 
+        private const int MaxHistory = 50;
+
+        private static bool    elementsDirty = true; // resolving GlobalObjectIds is slow: only when the panel needs them
         private static Vector2 scroll;
         private static bool    stayOpen;
         private static int     selectedIndex;
@@ -57,12 +60,16 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
                 if (!selected)
                     return;
 
-                if (history.Contains(selected.GlobalId(out GlobalObjectId id)))
-                    history.Remove(id);
+                GlobalObjectId id = selected.GlobalId();
+                if (id.Equals(default(GlobalObjectId)))
+                    return;
 
+                history.Remove(id);
                 history.Insert(0, id);
 
-                history = history.Distinct().ToList();
+                if (history.Count > MaxHistory)
+                    history.RemoveRange(MaxHistory, history.Count - MaxHistory);
+
                 Save();
             };
         }
@@ -75,7 +82,8 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
             InitializeStyles();
 
-            selectedIndex = Mathf.Min(elements.Count, 1) + elements.Count(x => x.pinned);
+            FillElementsIfDirty();
+            selectedIndex = Mathf.Clamp(Mathf.Min(elements.Count, 1) + elements.Count(x => x.pinned), 0, Mathf.Max(0, elements.Count - 1));
             scroll        = Vector2.zero;
         }
 
@@ -130,6 +138,8 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
         private static void DrawPopupGUI() => DrawGUI(null, true);
 
         private static void DrawGUI(QuickAccessPanel window, bool stayOpen) {
+            FillElementsIfDirty();
+
             if (window) {
                 QuickAccessPanel.stayOpen = stayOpen;
 
@@ -147,7 +157,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
             // Q to iterate history elements, W to iterate backwards
             if (Event.current.type != EventType.Layout) { // prevent index changes during Layout to fix GUI error
-                if (history.Any() && Event.current.type == EventType.KeyDown) {
+                if (elements.Count > 0 && Event.current.type == EventType.KeyDown && Event.current.keyCode is KeyCode.Q or KeyCode.W) {
                     switch (Event.current.keyCode) {
                         case KeyCode.Q:
                             if (Event.current.shift)
@@ -163,7 +173,8 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
                     }
 
                     selectedIndex = (selectedIndex + elements.Count) % elements.Count;
-                    scroll.y      = elementHeight * (selectedIndex - window.position.height / elementHeight / 3); // /2 for center, /3 for a little higher
+                    if (window)
+                        scroll.y = Mathf.Max(0, elementHeight * (selectedIndex - window.position.height / elementHeight / 3)); // /2 for center, /3 for a little higher
                     Event.current.Use();
                 }
             }
@@ -213,7 +224,8 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
             labelRect.x += (elementHeight + 2) * 2;
 
             int firstVisibleIndex = Mathf.Max(0, Mathf.FloorToInt(scroll.y / elementHeight));
-            int lastVisibleIndex  = Mathf.Min(elements.Count, Mathf.CeilToInt((scroll.y + window.position.height) / elementHeight));
+            float viewHeight       = window ? window.position.height : 700;
+            int   lastVisibleIndex = Mathf.Min(elements.Count, Mathf.CeilToInt((scroll.y + viewHeight) / elementHeight));
 
             elementRect.y = container.y + firstVisibleIndex * elementHeight;
             pinRect.y     = elementRect.y;
@@ -222,6 +234,12 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
             for (int i = firstVisibleIndex; i < lastVisibleIndex; i++) {
                 (_, Object element, bool isPinned) = elements[i];
+
+                if (!element) {
+                    elementRect.y = pinRect.y = iconRect.y = labelRect.y += elementHeight;
+                    continue;
+                }
+
                 bool hovered = container.Contains(Event.current.mousePosition) && Event.current.type != EventType.Layout && elementRect.Contains(Event.current.mousePosition);
 
                 if (hovered)
@@ -235,7 +253,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
                 GUI.DrawTexture(pinRect.AlignCenterXY(16), EditorGUIUtility.IconContent(EditorUtility.IsPersistent(element) ? "Project" : "UnityEditor.SceneHierarchyWindow").image);
                 GUIHelper.PopColor();
 
-                element.GetIcon(true).DrawIcon(iconRect.AlignCenterXY(16), ScaleMode.ScaleToFit);
+                element.GetIcon(true)?.DrawIcon(iconRect.AlignCenterXY(16), ScaleMode.ScaleToFit);
                 GUI.Label(labelRect, element.name, style);
 
                 elementRect.y = pinRect.y = iconRect.y = labelRect.y += elementHeight;
@@ -245,10 +263,13 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
         }
 
         private static void DrawSelectedElement(Rect container, Rect elementRect, Rect pinRect, Rect iconRect, Rect labelRect) {
-            if (selectedIndex < 0)
+            if (selectedIndex < 0 || selectedIndex >= elements.Count)
                 return;
 
             (GlobalObjectId id, Object selectedElement, bool isPinned) = elements[selectedIndex];
+            if (!selectedElement)
+                return;
+
             GUIStyle         selectedElementStyle = isPinned ? pinnedElementSelected : historyElementSelected;
             IHaveIconPreview selectedElementIcon  = selectedElement.GetIcon(true);
             // float    selectedElementIconAspect = selectedElementIcon ? (float) selectedElementIcon.width / selectedElementIcon.height : 1;
@@ -328,7 +349,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
             Save();
 
-            if (selectedIndex >= 0)
+            if (selectedIndex >= 0 && selectedIndex < elements.Count && elements[selectedIndex].o)
                 elements[selectedIndex].o.SelectAndPing();
 
             EditorUtility.FocusProjectWindow();
@@ -336,17 +357,23 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
         private static void Load() {
             pinned  = DeserializeList(EditorPrefs.GetString(nameof(pinned)));
-            history = DeserializeList(EditorPrefs.GetString(nameof(history)));
-            FillElements();
+            history = DeserializeList(EditorPrefs.GetString(nameof(history))).Take(MaxHistory).ToList();
+            elementsDirty = true;
         }
 
         private static void Save() {
             EditorPrefs.SetString(nameof(pinned), SerializeList(pinned));
             EditorPrefs.SetString(nameof(history), SerializeList(history));
-            FillElements();
+            elementsDirty = true;
+        }
+
+        private static void FillElementsIfDirty() {
+            if (elementsDirty)
+                FillElements();
         }
 
         private static void FillElements() {
+            elementsDirty = false;
             elements.Clear();
 
             foreach (GlobalObjectId id in pinned)
@@ -368,6 +395,7 @@ namespace DevelopmentTools.Editor.Debugging.QuickAccess {
 
             return data.Split(LIST_SEPARATOR)
                 .Select(idStr => GlobalObjectId.TryParse(idStr, out GlobalObjectId id) ? id : default)
+                .Where(id => !id.Equals(default(GlobalObjectId)))
                 .Distinct()
                 .ToList();
         }

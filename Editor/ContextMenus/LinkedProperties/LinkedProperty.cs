@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using UnityEditor;
+using UnityEngine;
 using Object = UnityEngine.Object;
 
 namespace DevelopmentTools.Editor.ContextMenus {
@@ -10,83 +11,110 @@ namespace DevelopmentTools.Editor.ContextMenus {
 
         private const string delimiter = "~~~";
 
-        public GlobalObjectId GlobalId;
-        public string         GlobalIdString;
-        public string         PropertyPath;
-        public string         Type;
-        public string         DisplayType;
-        public string         LinkedId;
-        public string         PropertyName;
-        public string         DisplayName;
+        // GlobalObjectId isn't serializable by Unity: the string is the source of truth (survives domain reloads)
+        public string GlobalIdString;
+        public string PropertyPath;
+        public string Type;
+        public string DisplayType;
+        public string LinkedId;
+        public string PropertyName;
+        public string DisplayName;
+
+        [NonSerialized] private string         cachedIdString;
+        [NonSerialized] private GlobalObjectId cachedId;
+
+        public GlobalObjectId GlobalId {
+            get {
+                if (cachedIdString != GlobalIdString) {
+                    cachedIdString = GlobalIdString;
+                    GlobalObjectId.TryParse(GlobalIdString ?? string.Empty, out cachedId);
+                }
+
+                return cachedId;
+            }
+        }
 
         public LinkedProperty(SerializedProperty property) {
-            GlobalId       = property.serializedObject.targetObject.GlobalId();
-            GlobalIdString = GlobalId.ToString();
+            GlobalIdString = property.serializedObject.targetObject.GlobalId().ToString();
             PropertyPath   = property.propertyPath;
             Type           = property.type;
             DisplayType    = Type.Replace("<", string.Empty).Replace(">", string.Empty).Replace("PPtr", string.Empty);
-            LinkedId       = string.Join(delimiter, GlobalId, PropertyPath, Type);
+            LinkedId       = string.Join(delimiter, GlobalIdString, PropertyPath, Type);
             PropertyName   = property.displayName;
             UpdateObjectName();
         }
 
-        public void UpdateObjectName() => DisplayName = $"{GlobalId.ToObject().name}.{PropertyName}.{PropertyPath}";
+        public bool SameAs(LinkedProperty other) => other != null && GlobalIdString == other.GlobalIdString && PropertyPath == other.PropertyPath;
 
-        public void SetPropertyValue(object value, bool? isArray = null, Object obj = null) {
+        public void UpdateObjectName() {
+            Object obj = GlobalId.ToObject();
+            DisplayName = $"{(obj ? obj.name : "<unloaded>")}.{PropertyName}.{PropertyPath}";
+        }
+
+        public bool SetPropertyValue(object value, bool? isArray = null, Object obj = null) {
             if (!obj)
                 obj = GlobalId.ToObject();
 
-            SerializedObject   so = new(obj);
-            SerializedProperty sp = so.FindProperty(PropertyPath);
+            if (!obj)
+                return false;
 
-            if (sp == null)
-                return;
+            try {
+                using SerializedObject so = new(obj);
+                SerializedProperty      sp = so.FindProperty(PropertyPath);
 
-            if (isArray.GetValueOrDefault(sp.isArray && sp.propertyType != SerializedPropertyType.String)) {
-                IList list = (IList) value;
-                sp.arraySize = list.Count;
+                if (sp == null)
+                    return false;
 
-                for (int i = 0; i < list.Count; i++)
-                    sp.GetArrayElementAtIndex(i).boxedValue = list[i];
+                if (isArray.GetValueOrDefault(sp.isArray && sp.propertyType != SerializedPropertyType.String)) {
+                    if (value is not IList list)
+                        return false;
+
+                    sp.arraySize = list.Count;
+
+                    for (int i = 0; i < list.Count; i++)
+                        sp.GetArrayElementAtIndex(i).boxedValue = list[i];
+                }
+                else {
+                    sp.boxedValue = value;
+                }
+
+                so.ApplyModifiedProperties();
+                return true;
             }
-            else {
-                sp.boxedValue = value;
+            catch (Exception e) {
+                Debug.LogError($"🔗 Failed to set {DisplayName}: {e.Message}");
+                return false;
             }
-
-            so.ApplyModifiedProperties();
         }
 
         public object GetPropertyValue() {
             Object obj = GlobalId.ToObject();
+            if (!obj)
+                return null;
 
-            SerializedObject   so = new(obj);
-            SerializedProperty sp = so.FindProperty(PropertyPath);
+            using SerializedObject so = new(obj);
+            SerializedProperty      sp = so.FindProperty(PropertyPath);
 
-            bool isArray = sp.isArray && sp.propertyType != SerializedPropertyType.String;
-
-            if (!isArray)
-                return sp.boxedValue;
-
-            object[] values = new object[sp.arraySize];
-
-            for (int i = 0; i < sp.arraySize; i++)
-                values[i] = sp.GetArrayElementAtIndex(i).boxedValue;
-
-            return values;
+            return sp == null ? null : GetPropertyValue(sp, out _);
         }
 
         public object GetPropertyValue(SerializedProperty prop, out bool isArray) {
             isArray = prop.isArray && prop.propertyType != SerializedPropertyType.String;
 
-            if (!isArray)
-                return prop.boxedValue;
+            try {
+                if (!isArray)
+                    return prop.boxedValue;
 
-            object[] values = new object[prop.arraySize];
+                object[] values = new object[prop.arraySize];
 
-            for (int i = 0; i < prop.arraySize; i++)
-                values[i] = prop.GetArrayElementAtIndex(i).boxedValue;
+                for (int i = 0; i < prop.arraySize; i++)
+                    values[i] = prop.GetArrayElementAtIndex(i).boxedValue;
 
-            return values;
+                return values;
+            }
+            catch (Exception) {
+                return null; // boxedValue isn't supported for every property type
+            }
         }
 
     }

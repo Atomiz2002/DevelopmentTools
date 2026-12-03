@@ -20,7 +20,7 @@ namespace DevelopmentTools.Editor.Debugging.DebugFields {
 
         public static Texture DebugField(this Texture texture, object fieldName = null) {
 #if UNITY_EDITOR && !SIMULATE_BUILD
-            DebugFields.AddDebugField(fieldName.SafeString(texture.n()?.name), string.Empty, texture.Read());
+            DebugFields.AddDebugField(fieldName.SafeString(texture.n()?.name), string.Empty, texture as Texture2D ?? texture.Read()); // Read() copies: only for non-Texture2D
 #endif
             return texture;
         }
